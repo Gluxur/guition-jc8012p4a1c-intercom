@@ -1,0 +1,98 @@
+# Handoff — assistant vocal, suite (2026-11-29)
+
+À lire en premier dans un contexte neuf. Le détail de la config HA pas à pas
+reste dans `2026-11-28-voice-assistant-tests.md` (§ 2) ; ce fichier dit où on
+en est et quoi faire ensuite.
+
+## État
+
+- Branche `feat/voice-assistant` (basée sur `feat/ui-screenshots`, pas
+  `main`), poussée, propre. Dernier commit `b81d8b4`.
+- Firmware publié : **v3.0.0-beta.5** (prerelease GitHub, 3 bins).
+- Tests host verts (`test/`, dont `VoiceLevel`, `NoWakeWordRetriesAfterDelayWithoutFeedback`,
+  sweep `EveryStallingBandHasRowOrColumnSplit`).
+- HA remis dans son état d'origine (configuration.yaml, openWakeWord seuil 0.5,
+  debug off, port 10400 fermé, File editor arrêté, enregistrements de debug
+  supprimés).
+
+## Prouvé sur la carte
+
+| Point | Mesure |
+|---|---|
+| Bascule codec 8↔16 kHz | 9–10 ms |
+| Flux micro → HA | 938 trames / 30 s, 0 perdue, niveau correct |
+| Chaîne HA complète | un « Okay Nabu » Piper joué depuis un téléphone déclenche le bandeau |
+| Écran figé (PPA SRM, DIG-734) | découpe lignes/colonnes + reboot net_wdt après 2 timeouts ; reboot observé une fois (bande 752x6) |
+
+Pipeline HA de l'utilisateur : **`local stt and tts`** (faster-whisper fr,
+Piper `fr_FR-tom-medium`, openWakeWord en mot d'activation streaming).
+
+## Bloquant actuel : le wake word
+
+`okay_nabu` (openWakeWord) **ne reconnaît pas la voix de l'utilisateur**,
+même au seuil 0.2 — vérifié en rejouant les enregistrements de debug HA
+directement à openWakeWord via Wyoming. Le micro n'est pas en cause
+(voix claire à la réécoute ; Piper détecté même à -35 dB et filtré à 700 Hz).
+Cause probable : modèle entraîné sur des voix TTS anglaises.
+
+**Ne pas chercher côté traitement audio du firmware.**
+
+Prochaines étapes, dans l'ordre :
+
+1. **Résultat du test `alexa`** (fait par l'utilisateur le soir du 28) :
+   assistant → mot d'activation en streaming → `alexa`, beta.5 installée.
+   Si KO, essayer `hey_jarvis`.
+2. Si un modèle stock marche : valider les commandes
+   (« ferme les volets à l'étage », « je vais me coucher » → scène),
+   cf. ancien handoff § 2.5–2.7.
+3. Puis **entraîner « Hé Maison »** (ancien handoff § 2.8 ; graphie
+   phonétique type `hey maizon`, écouter l'échantillon avant l'entraînement).
+   Idéalement ajouter des enregistrements de la vraie voix de l'utilisateur.
+
+Rappel debug HA : dans un run `pipeline_debug`, `wake_word-end` avec
+`wake_word_output: {}` vide = **pas** de détection.
+
+## Logs à lire (tag `voice`)
+
+- « démarrage d'un run » → « pipeline accepté, envoi du micro » →
+  (détection) « réponse : … » → « fin du run ».
+- Toutes les 30 s : « audio 30 s : N trames envoyées, M perdues, niveau crête
+  X dBFS, moyen Y dBFS ».
+- `no_wake_word` : relance après délai, sans bandeau (corrigé en beta.5).
+- Connexion HA : la carte envoie un ping après 60 s sans trafic entrant ;
+  avant la beta.5, HA était coupé toutes les 150 s pendant l'écoute.
+
+## Restant non testé (ancien handoff)
+
+- § 4 non-régression sonnette pendant/après une écoute — **le plus important
+  avant merge**.
+- § 5 fonctionnel (coupure pendant appel vidéo, bouton/icône on-off).
+- § 6 CPU.
+- Défauts connus non bloquants : liste « Défauts connus » de l'ancien handoff,
+  inchangée.
+
+## Ménage
+
+- SD : `2026-11-28.txt` (~300 Mo) supprimable maintenant (ce n'est plus le
+  fichier ouvert ; FATFS `FS_LOCK=0` → ne jamais supprimer le log du jour).
+- Couper le serveur de fichiers de la tablette une fois les logs récupérés.
+
+## Outillage (pièges rencontrés)
+
+- **Push / release** : le compte git par défaut prend un 403. Utiliser le
+  token du compte `Gluxur` pour la commande seule :
+  `GH_TOKEN=$(gh auth token -u Gluxur)` +
+  `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push`.
+  Release/push uniquement avec l'accord explicite de l'utilisateur.
+- **Version embarquée** : `git describe` n'est lu qu'à la configuration CMake.
+  Après un tag sur un commit déjà compilé : `idf.py reconfigure build`, puis
+  vérifier la chaîne de version dans le `.bin`.
+- **Accès HA depuis le PC** : token dans `D:\HomeAssistant\.mcp.json` (ne
+  jamais l'afficher). WebSocket/REST + File editor (ingress) pour les
+  fichiers ; Git Bash : préfixer `MSYS_NO_PATHCONV=1`. Tout remettre en état
+  après.
+
+## Fin de chantier
+
+Une fois wake word + § 4 validés : beta suivante ou release, puis PR de
+`feat/voice-assistant` (attention à la base `feat/ui-screenshots`).
