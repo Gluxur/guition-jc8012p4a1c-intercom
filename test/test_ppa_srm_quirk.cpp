@@ -241,3 +241,28 @@ TEST(PpaSrmQuirk, EveryStallingBandHasRowOrColumnSplit) {
     }
   }
 }
+
+// Gel observé sur la beta.2 (28/11 18:51, log « sans fin de transaction (#1,
+// bande 752x6) ») : un dernier bloc PILE à la profondeur de la FIFO bloque
+// aussi. Sortie réelle 6 large x 752 haut -> (6%64)=6 x (752%16)=16 = 96 px =
+// 1536 bits, pas < 1536 : ni le driver ni l'ancien modèle ne contournaient.
+// Le seuil matériel est donc inclusif (<=), celui du driver reste strict (<).
+//   calcul driver  : 752 large x 6 haut -> 48 x 6 = 288 px >= 96 -> pas de
+//                    contournement => bloque.
+// Seule part en hauteur que le driver contourne lui-même : 48 x h1 < 96, soit
+// h1 = 1 ; découpe = six lignes de 1.
+TEST(PpaSrmQuirk, ObservedBandAtFifoBoundaryStalls) {
+  EXPECT_TRUE(rot270_band_stalls(752, 6));
+  const Split s = split_of(752, 6);
+  ASSERT_EQ(s.parts, 6u);
+  for (uint32_t i = 0; i < s.parts; ++i) {
+    EXPECT_EQ(s.heights[i], 1u);
+  }
+}
+
+// La bande soumise juste après, restée bloquée derrière : sûre en elle-même.
+// Sortie 66 x 417 -> (66%64)=2 x (417%16)=1 = 2 px : contournement nécessaire ;
+// driver 417 x 66 -> (417%64)=33 x (66%16)=2 = 66 < 96 : il l'applique.
+TEST(PpaSrmQuirk, BandQueuedBehindTheStallIsSafe) {
+  EXPECT_FALSE(rot270_band_stalls(417, 66));
+}

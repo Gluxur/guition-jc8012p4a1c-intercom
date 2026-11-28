@@ -19,13 +19,18 @@ constexpr std::uint32_t rest(std::uint32_t v, std::uint32_t m) noexcept {
   return r == 0 ? m : r;
 }
 
-/* Le test du driver, appliqué à une géométrie de sortie donnée : l'image
- * est-elle découpée en plusieurs unités, et la dernière est-elle trop petite
- * pour vider la FIFO ? */
-constexpr bool tail_starves_fifo(std::uint32_t out_w,
-                                 std::uint32_t out_h) noexcept {
-  return ((out_w > kUnitW) || (out_h > kMbH)) &&
-         rest(out_w, kUnitW) * rest(out_h, kMbH) < kMinTailPx;
+/* L'image est-elle découpée en plusieurs unités, et la dernière est-elle trop
+ * petite pour vider la FIFO ? `inclusive` : une dernière unité PILE à la
+ * profondeur de la FIFO compte comme trop petite. C'est le seuil du MATÉRIEL
+ * (mesuré : bande 752x6, dernière unité 6 x 16 = 96 px = 1536 bits, gel du
+ * 28/11 sur la beta.2) ; le driver, lui, teste en strict (`<`). */
+constexpr bool tail_starves_fifo(std::uint32_t out_w, std::uint32_t out_h,
+                                 bool inclusive) noexcept {
+  if ((out_w <= kUnitW) && (out_h <= kMbH)) {
+    return false;
+  }
+  const std::uint32_t tail = rest(out_w, kUnitW) * rest(out_h, kMbH);
+  return inclusive ? tail <= kMinTailPx : tail < kMinTailPx;
 }
 
 } // namespace
@@ -35,9 +40,9 @@ bool rot270_band_stalls(std::uint32_t w, std::uint32_t h) noexcept {
     return false;
   }
   /* Géométrie réellement émise après la rotation 270° : largeur h, hauteur w. */
-  const bool needs_bypass = tail_starves_fifo(h, w);
+  const bool needs_bypass = tail_starves_fifo(h, w, true);
   /* Ce que ppa_srm.c évalue : la bande d'entrée, rotation ignorée. */
-  const bool driver_bypasses = tail_starves_fifo(w, h);
+  const bool driver_bypasses = tail_starves_fifo(w, h, false);
   return needs_bypass && !driver_bypasses;
 }
 
