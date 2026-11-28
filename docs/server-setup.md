@@ -262,8 +262,13 @@ during a ring, a call, a camera view or an OTA.
    - "je vais me coucher": an automation with a **Sentence** trigger
      (`je vais me coucher`) whose action activates the scene.
 
-Troubleshooting from the board logs (tag `voice`): `Home Assistant abonné`,
-`wake word`, `compris : "..."`. An `erreur HA wake-provider-missing` means
+Troubleshooting from the board logs (tag `voice`), in the order of a good run:
+`Home Assistant abonné` → `démarrage d'un run` → `pipeline accepté, envoi du
+micro` → (every 30 s) `audio 30 s : N trames envoyées, M perdues` → `wake word`
+→ `compris : "..."` → `réponse : "..."` → `fin du run`. About 940 frames per
+30 s is the full stream; lost frames mean the socket was not writable (weak
+Wi-Fi). HA side, *Settings → Voice assistants → pipeline → ⋮ → Debug* lists
+each run with its audio. An `erreur HA wake-provider-missing` means
 the pipeline has no wake word engine: the tablet stops retrying until the
 switch is toggled or HA reconnects. Each codec switch logs
 `codec 16000 Hz en N us`; the switch back to 8000 Hz happens on the ring path

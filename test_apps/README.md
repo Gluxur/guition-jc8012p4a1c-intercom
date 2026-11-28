@@ -16,7 +16,7 @@ iteration costs a build + flash + monitor, so it is not a TDD loop.
 |---|---|
 | `[jpeg]` | Hardware JPEG engine: header, RGB565 output, BGR order, 16 px alignment, time budget |
 | `[bsp]` | PPA (scale/centre, lost transactions), zero-copy path, DSI double framebuffer, volume/backlight bounds |
-| `[audio]` | ES8311 in I2S duplex at 8 kHz: mic read, speaker write |
+| `[audio]` | ES8311 in I2S duplex at 8 kHz: mic read, speaker write; 8 -> 16 -> 8 kHz switch (rate, duration < 50 ms) |
 
 `main/assets/quad_*.jpg` are two four-quadrant test cards (red / green / blue /
 white). `200x120` has a width that is **not a multiple of 16**, on purpose: it

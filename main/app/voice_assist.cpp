@@ -29,6 +29,9 @@ constexpr uint32_t kNarrowRate = 8000;
 // 32 ms à 16 kHz : la trame d'esphome, et ce que HA rechunke de toute façon.
 constexpr size_t kChunkSamples = 512;
 constexpr TickType_t kIdlePoll = pdMS_TO_TICKS(50);
+// Bilan audio périodique pendant l'envoi : une trame perdue = anneau plein,
+// donc socket non inscriptible (Wi-Fi lent). 30 s : diagnostic, pas de spam.
+constexpr int64_t kAudioStatsUs = 30000000;
 
 enum class Kind : uint8_t { kSubscribe, kResponse, kEvent };
 
@@ -118,7 +121,9 @@ void handle(voice_logic::Machine &m, const Msg &msg, bool *subscribed,
     break;
   case Kind::kResponse:
     m.on_response(msg.flag, now);
-    if (!msg.flag) {
+    if (msg.flag) {
+      ESP_LOGI(TAG, "pipeline accepté, envoi du micro");
+    } else {
       ESP_LOGW(TAG, "HA a refusé le démarrage du pipeline");
     }
     break;
@@ -133,6 +138,12 @@ void handle(voice_logic::Machine &m, const Msg &msg, bool *subscribed,
       }
     } else if (msg.ev.type == static_cast<uint32_t>(esphome_voice::Event::kSttEnd)) {
       ESP_LOGI(TAG, "compris : \"%s\"", msg.ev.text);
+    } else if (msg.ev.type ==
+               static_cast<uint32_t>(esphome_voice::Event::kTtsStart)) {
+      ESP_LOGI(TAG, "réponse : \"%s\"", msg.ev.text);
+    } else if (msg.ev.type ==
+               static_cast<uint32_t>(esphome_voice::Event::kRunEnd)) {
+      ESP_LOGI(TAG, "fin du run");
     } else if (msg.ev.type == static_cast<uint32_t>(esphome_voice::Event::kError) &&
                msg.ev.code[0] != '\0') {
       ESP_LOGI(TAG, "erreur HA %s : %s", msg.ev.code, msg.ev.message);
@@ -146,6 +157,9 @@ void mic_task(void *) {
   voice_logic::Machine m;
   bool subscribed = false;
   bsp::Bsp &b = bsp::Bsp::instance();
+  uint32_t sent = 0;
+  uint32_t lost = 0;
+  int64_t stats_at = 0;
   for (;;) {
     const int64_t now = esp_timer_get_time();
     Msg msg;
@@ -155,11 +169,21 @@ void mic_task(void *) {
     const voice_logic::Action a =
         m.tick(prefs::voice_assistant(), subscribed, audio_free(), now);
     if (a == voice_logic::Action::kStart) {
+      ESP_LOGI(TAG, "démarrage d'un run");
       if (!esphome_api::voice_start()) {
         m.on_response(false, now);
       }
+      sent = lost = 0;
+      stats_at = now + kAudioStatsUs;
     } else if (a == voice_logic::Action::kStop) {
+      ESP_LOGI(TAG, "arrêt du run (voie occupée ou désactivé)");
       esphome_api::voice_stop();
+    }
+    if (m.wants_audio() && stats_at != 0 && now >= stats_at) {
+      ESP_LOGI(TAG, "audio 30 s : %lu trames envoyées, %lu perdues",
+               (unsigned long)sent, (unsigned long)lost);
+      sent = lost = 0;
+      stats_at = now + kAudioStatsUs;
     }
     publish_feedback(m);
     s_streaming.store(m.wants_audio());
@@ -187,7 +211,11 @@ void mic_task(void *) {
     }
     // Une bascule à 8 kHz a pu tomber pendant la lecture : trame inutilisable.
     if (m.wants_audio() && b.sample_rate() == kWideRate) {
-      esphome_api::voice_audio(pcm, kChunkSamples);
+      if (esphome_api::voice_audio(pcm, kChunkSamples) == kChunkSamples) {
+        sent++;
+      } else {
+        lost++;
+      }
     }
   }
 }
