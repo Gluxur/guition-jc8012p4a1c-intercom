@@ -6,6 +6,7 @@
 // d'esphome (voice_assistant.cpp) : un run par wake word, relancé dès
 // RUN_END. Sans ESP-IDF : testée sur host (test/test_voice_assist_logic.cpp).
 
+#include <cstddef>
 #include <cstdint>
 
 namespace esphome_voice {
@@ -37,6 +38,22 @@ inline constexpr int64_t kErrorRetryUs = 2000000;
 inline constexpr int64_t kFbHideUs = 4000000;
 // Plafond du délai de reprise après échecs consécutifs (doublé à chaque échec).
 inline constexpr int64_t kMaxBackoffUs = 60000000;
+
+// Niveau du micro sur une fenêtre (bilan 30 s du log) : distingue un wake
+// word sourd faute de son (micro muet, gain nul, codec mal reconfiguré à
+// 16 kHz) d'un modèle qui ne reconnaît pas la voix.
+class Level {
+public:
+  void add(const int16_t *pcm, size_t n);
+  // dBFS arrondis, plancher -96 (silence ou fenêtre vide).
+  [[nodiscard]] int peak_dbfs() const;
+  [[nodiscard]] int rms_dbfs() const;
+
+private:
+  uint32_t peak_ = 0;
+  uint64_t sumsq_ = 0;
+  uint32_t n_ = 0;
+};
 
 class Machine {
 public:

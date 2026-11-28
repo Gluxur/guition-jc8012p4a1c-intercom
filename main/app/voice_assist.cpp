@@ -159,6 +159,7 @@ void mic_task(void *) {
   bsp::Bsp &b = bsp::Bsp::instance();
   uint32_t sent = 0;
   uint32_t lost = 0;
+  voice_logic::Level level;
   int64_t stats_at = 0;
   for (;;) {
     const int64_t now = esp_timer_get_time();
@@ -174,15 +175,20 @@ void mic_task(void *) {
         m.on_response(false, now);
       }
       sent = lost = 0;
+      level = voice_logic::Level();
       stats_at = now + kAudioStatsUs;
     } else if (a == voice_logic::Action::kStop) {
       ESP_LOGI(TAG, "arrêt du run (voie occupée ou désactivé)");
       esphome_api::voice_stop();
     }
     if (m.wants_audio() && stats_at != 0 && now >= stats_at) {
-      ESP_LOGI(TAG, "audio 30 s : %lu trames envoyées, %lu perdues",
-               (unsigned long)sent, (unsigned long)lost);
+      ESP_LOGI(TAG,
+               "audio 30 s : %lu trames envoyées, %lu perdues, niveau crête "
+               "%d dBFS, moyen %d dBFS",
+               (unsigned long)sent, (unsigned long)lost, level.peak_dbfs(),
+               level.rms_dbfs());
       sent = lost = 0;
+      level = voice_logic::Level();
       stats_at = now + kAudioStatsUs;
     }
     publish_feedback(m);
@@ -211,6 +217,7 @@ void mic_task(void *) {
     }
     // Une bascule à 8 kHz a pu tomber pendant la lecture : trame inutilisable.
     if (m.wants_audio() && b.sample_rate() == kWideRate) {
+      level.add(pcm, kChunkSamples);
       if (esphome_api::voice_audio(pcm, kChunkSamples) == kChunkSamples) {
         sent++;
       } else {

@@ -306,3 +306,50 @@ TEST(VoiceLogic, WakeWordResetsBackoff) {
 }
 
 } // namespace
+
+// Niveau du micro (bilan 30 s). dBFS = 20 log10(x / 32768), arrondi à l'entier.
+// Valeurs attendues calculées à la main :
+//   crête 3277 -> 20 log10(0.1000) = -20.0
+//   RMS d'un signal constant 1000 -> 20 log10(1000/32768) = -30.3 -> -30
+//   pleine échelle -32768 -> 0 ; silence -> plancher -96.
+TEST(VoiceLevel, SilenceIsFloor) {
+  voice_logic::Level l;
+  const int16_t z[4] = {0, 0, 0, 0};
+  l.add(z, 4);
+  EXPECT_EQ(l.peak_dbfs(), -96);
+  EXPECT_EQ(l.rms_dbfs(), -96);
+}
+
+TEST(VoiceLevel, EmptyIsFloor) {
+  const voice_logic::Level l;
+  EXPECT_EQ(l.peak_dbfs(), -96);
+  EXPECT_EQ(l.rms_dbfs(), -96);
+}
+
+TEST(VoiceLevel, PeakAndRms) {
+  voice_logic::Level l;
+  const int16_t a[4] = {1000, -1000, 1000, -1000};
+  l.add(a, 4);
+  EXPECT_EQ(l.rms_dbfs(), -30);
+  const int16_t b[1] = {-3277};
+  voice_logic::Level p;
+  p.add(b, 1);
+  EXPECT_EQ(p.peak_dbfs(), -20);
+}
+
+TEST(VoiceLevel, FullScaleNegativeIsZero) {
+  voice_logic::Level l;
+  const int16_t m[1] = {-32768};
+  l.add(m, 1);
+  EXPECT_EQ(l.peak_dbfs(), 0);
+  EXPECT_EQ(l.rms_dbfs(), 0);
+}
+
+TEST(VoiceLevel, AccumulatesAcrossChunks) {
+  voice_logic::Level l;
+  const int16_t loud[1] = {3277};
+  const int16_t quiet[1] = {10};
+  l.add(quiet, 1);
+  l.add(loud, 1);
+  EXPECT_EQ(l.peak_dbfs(), -20);
+}

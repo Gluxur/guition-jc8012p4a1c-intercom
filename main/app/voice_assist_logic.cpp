@@ -1,5 +1,6 @@
 #include "voice_assist_logic.h"
 
+#include <cmath>
 #include <cstring>
 
 #include "net/esphome_voice_pb.h"
@@ -26,6 +27,39 @@ bool fatal(const char *code) {
 }
 
 } // namespace
+
+namespace {
+
+constexpr int kFloorDbfs = -96;
+
+int to_dbfs(double v) {
+  if (v <= 0.0) {
+    return kFloorDbfs;
+  }
+  const double db = 20.0 * std::log10(v / 32768.0);
+  return db < kFloorDbfs ? kFloorDbfs : static_cast<int>(std::lround(db));
+}
+
+} // namespace
+
+void Level::add(const int16_t *pcm, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    const int32_t s = pcm[i];
+    const uint32_t a = static_cast<uint32_t>(s < 0 ? -s : s);
+    if (a > peak_) {
+      peak_ = a;
+    }
+    sumsq_ += static_cast<uint64_t>(a) * a;
+  }
+  n_ += static_cast<uint32_t>(n);
+}
+
+int Level::peak_dbfs() const { return to_dbfs(peak_); }
+
+int Level::rms_dbfs() const {
+  return n_ == 0 ? kFloorDbfs
+                 : to_dbfs(std::sqrt(static_cast<double>(sumsq_) / n_));
+}
 
 void Machine::set_fb(Fb fb, const char *text) {
   fb_ = fb;
