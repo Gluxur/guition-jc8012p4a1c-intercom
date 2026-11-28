@@ -22,6 +22,7 @@
 
 #include "net/esphome_frame.h"
 #include "net/esphome_pb.h"
+#include "net/esphome_voice_pb.h"
 #include "net/noise_nnpsk0.h"
 #include "sys/crumb.h"
 #include "sys/i18n.h"
@@ -100,6 +101,11 @@ enum Msg : uint16_t {
   kListUpdate = 116,
   kUpdateState = 117,
   kUpdateCommand = 118,
+  kSubscribeVoiceAssistant = 89,
+  kVoiceAssistantRequest = 90,
+  kVoiceAssistantResponse = 91,
+  kVoiceAssistantEvent = 92,
+  kVoiceAssistantAudio = 106,
   kNoiseSetKeyRequest = 124,
   kNoiseSetKeyResponse = 125,
   kHaActionResponse = 130,
@@ -123,6 +129,7 @@ struct Client {
   bool sub_services = false;
   bool sub_logs = false;
   bool sub_ha_states = false; // HA sent 38: it accepts our 39 requests
+  bool sub_voice = false;     // holds the voice assistant subscription (89)
   uint8_t log_level = 0; // LogLevel requested by the client
   bool closing = false; // close once the current batch is processed
   int64_t last_rx_us = 0;
@@ -177,6 +184,27 @@ std::atomic<bool> s_watch_pending{false};
 uint8_t s_psk[noise::kKeyLen] = {};
 // Read by net_wdt and the boot health check (other tasks), written here.
 std::atomic<bool> s_has_psk{false};
+
+// Voice assistant. Commands are bits set by the voice task, sent by the server
+// task in order stop -> start (a stop then a restart before the server task
+// runs must reach HA as two requests, never as a lone start over a live run).
+constexpr uint8_t kVoiceCmdStop = 1;
+constexpr uint8_t kVoiceCmdStart = 2;
+std::atomic<uint8_t> s_voice_cmd{0};
+std::atomic<bool> s_voice_sub{false};
+// A run is open: the select timeout drops to 20 ms so the 32 ms chunks leave
+// steadily instead of in 100 ms bursts.
+std::atomic<bool> s_voice_run{false};
+// 16 kHz PCM waiting to be sent: 8 KB = 256 ms. PSRAM; filled by the voice
+// task, drained here. Overflow drops the newest samples (voice_audio returns
+// what it took).
+constexpr size_t kVoiceRingBytes = 8 * 1024;
+constexpr size_t kVoiceChunkBytes = 1024; // 512 samples, as esphome sends
+uint8_t *s_voice_ring = nullptr;
+size_t s_voice_head = 0;
+size_t s_voice_tail = 0;
+size_t s_voice_used = 0;
+portMUX_TYPE s_voice_mux = portMUX_INITIALIZER_UNLOCKED;
 
 // Shared work buffers, PSRAM: the server task is their only user.
 uint8_t *s_tx = nullptr;  // kTxRoom + kTxCap: header room + payload
@@ -619,6 +647,9 @@ void on_device_info(Client &c) {
   w.str(9, s_cfg->project_version);
   w.str(12, "Espressif");
   w.str(13, s_cfg->friendly_name);
+  if (s_cfg->voice != nullptr) {
+    w.u32(17, esphome_voice::kFeatureFlags);
+  }
   w.boolean(19, true); // api_encryption_supported: HA may provision a key
   send_written(c, kDeviceInfoResponse, w);
 }
@@ -909,6 +940,113 @@ void on_action_response(esphome_pb::Reader &r) {
   ESP_LOGW(TAG, "action response for unknown call %lu", (unsigned long)call_id);
 }
 
+// --- Voice assistant -------------------------------------------------------------
+
+void voice_ring_clear() {
+  taskENTER_CRITICAL(&s_voice_mux);
+  s_voice_head = s_voice_tail = s_voice_used = 0;
+  taskEXIT_CRITICAL(&s_voice_mux);
+}
+
+void voice_unsubscribe(Client &c) {
+  c.sub_voice = false;
+  s_voice_sub = false;
+  s_voice_run = false;
+  s_voice_cmd = 0;
+  voice_ring_clear();
+  if (s_cfg->voice != nullptr && s_cfg->voice->on_subscribe != nullptr) {
+    s_cfg->voice->on_subscribe(false);
+  }
+}
+
+void on_voice_subscribe(Client &c, const uint8_t *data, size_t len) {
+  esphome_voice::Subscribe sub{};
+  if (s_cfg->voice == nullptr ||
+      !esphome_voice::decode_subscribe(data, len, &sub)) {
+    return;
+  }
+  if (!sub.subscribe) {
+    if (c.sub_voice) {
+      voice_unsubscribe(c);
+    }
+    return;
+  }
+  if ((sub.flags & esphome_voice::kSubscribeApiAudio) == 0) {
+    // UDP audio only: not implemented (esphome is deprecating it too).
+    ESP_LOGW(TAG, "%s: voice subscription without API audio, ignored", c.peer);
+    return;
+  }
+  for (const Client &o : s_clients) {
+    if (&o != &c && o.fd >= 0 && o.sub_voice) {
+      ESP_LOGW(TAG, "%s: voice assistant already held by %s", c.peer, o.peer);
+      return;
+    }
+  }
+  ESP_LOGI(TAG, "%s: voice assistant subscribed", c.peer);
+  c.sub_voice = true;
+  s_voice_sub = true;
+  if (s_cfg->voice->on_subscribe != nullptr) {
+    s_cfg->voice->on_subscribe(true);
+  }
+}
+
+Client *voice_client() {
+  for (Client &c : s_clients) {
+    if (c.fd >= 0 && c.sub_voice && !c.closing) {
+      return &c;
+    }
+  }
+  return nullptr;
+}
+
+size_t voice_ring_pop(uint8_t *out, size_t cap) {
+  taskENTER_CRITICAL(&s_voice_mux);
+  const size_t n = s_voice_used < cap ? s_voice_used : cap;
+  for (size_t i = 0; i < n; i++) {
+    out[i] = s_voice_ring[s_voice_tail];
+    s_voice_tail = (s_voice_tail + 1) % kVoiceRingBytes;
+  }
+  s_voice_used -= n;
+  taskEXIT_CRITICAL(&s_voice_mux);
+  return n;
+}
+
+void drain_voice() {
+  if (s_cfg->voice == nullptr) {
+    return;
+  }
+  Client *c = voice_client();
+  const uint8_t cmd = s_voice_cmd.exchange(0);
+  if (c == nullptr) {
+    voice_ring_clear();
+    return;
+  }
+  if (cmd & kVoiceCmdStop) {
+    esphome_pb::Writer w = writer();
+    esphome_voice::encode_request(w, false, 0);
+    send_written(*c, kVoiceAssistantRequest, w);
+  }
+  if (cmd & kVoiceCmdStart) {
+    esphome_pb::Writer w = writer();
+    esphome_voice::encode_request(w, true, esphome_voice::kRequestUseWakeWord);
+    send_written(*c, kVoiceAssistantRequest, w);
+  }
+  // Bounded per pass, like the logs: 8 chunks = 256 ms of audio, more than a
+  // 20 ms loop ever accumulates.
+  static uint8_t chunk[kVoiceChunkBytes];
+  for (int k = 0; k < 8 && s_voice_run.load(); k++) {
+    const size_t n = voice_ring_pop(chunk, sizeof chunk);
+    if (n == 0) {
+      break;
+    }
+    esphome_pb::Writer w = writer();
+    esphome_voice::encode_audio(w, chunk, n, false);
+    if (!send_written(*c, kVoiceAssistantAudio, w)) {
+      break;
+    }
+  }
+}
+
 void dispatch(Client &c, uint16_t type, const uint8_t *data, size_t len) {
   esphome_pb::Reader r(data, len);
   if (!c.hello && type != kHelloRequest && type != kPingRequest &&
@@ -987,6 +1125,31 @@ void dispatch(Client &c, uint16_t type, const uint8_t *data, size_t len) {
   case kHaActionResponse:
     on_action_response(r);
     break;
+  case kSubscribeVoiceAssistant:
+    on_voice_subscribe(c, data, len);
+    break;
+  case kVoiceAssistantResponse: {
+    esphome_voice::Response resp{};
+    if (c.sub_voice && esphome_voice::decode_response(data, len, &resp) &&
+        s_cfg->voice != nullptr && s_cfg->voice->on_response != nullptr) {
+      if (resp.port != 0) {
+        ESP_LOGW(TAG, "voice: HA asked for UDP audio (port %u), unsupported",
+                 (unsigned)resp.port);
+      }
+      s_cfg->voice->on_response(!resp.error && resp.port == 0);
+    }
+    break;
+  }
+  case kVoiceAssistantEvent: {
+    esphome_voice::EventMsg ev;
+    if (c.sub_voice && esphome_voice::decode_event(data, len, &ev) &&
+        s_cfg->voice != nullptr && s_cfg->voice->on_event != nullptr) {
+      s_cfg->voice->on_event(ev);
+    }
+    break;
+  }
+  case kVoiceAssistantAudio:
+    break; // TTS audio: we announce no speaker, HA should not send any
   default:
     ESP_LOGD(TAG, "%s: ignoring message %u", c.peer, type);
     break;
@@ -1189,6 +1352,9 @@ void close_client(Client &c) {
   }
   if (c.sub_logs) {
     s_log_subscribers.fetch_sub(1);
+  }
+  if (c.sub_voice) {
+    voice_unsubscribe(c);
   }
   delete c.hs;
   heap_caps_free(c.rx);
@@ -1432,7 +1598,7 @@ void server_task(void *) {
         maxfd = c.fd > maxfd ? c.fd : maxfd;
       }
     }
-    timeval tv = {0, 100 * 1000};
+    timeval tv = {0, (s_voice_run.load() ? 20 : 100) * 1000};
     const int n = select(maxfd + 1, &rd, nullptr, nullptr, &tv);
     if (n < 0) {
       ESP_LOGE(TAG, "select: errno %d, reopening", errno);
@@ -1456,6 +1622,7 @@ void server_task(void *) {
 
     drain_actions();
     flush_watches();
+    drain_voice();
     drain_logs();
 
     const uint64_t dirty = s_dirty.exchange(0);
@@ -1510,6 +1677,14 @@ bool start(const Config &cfg) {
   s_actions = xQueueCreate(4, sizeof(QueuedAction));
   s_log_ring = static_cast<uint8_t *>(
       heap_caps_malloc(kLogRingBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (cfg.voice != nullptr) {
+    s_voice_ring = static_cast<uint8_t *>(heap_caps_malloc(
+        kVoiceRingBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (s_voice_ring == nullptr) {
+      ESP_LOGE(TAG, "out of memory");
+      return false;
+    }
+  }
   if (s_tx == nullptr || s_enc == nullptr || s_dec == nullptr ||
       s_actions == nullptr || s_log_ring == nullptr) {
     ESP_LOGE(TAG, "out of memory");
@@ -1696,5 +1871,51 @@ bool call_action_sync(const char *service, const Kv *data, size_t n,
   }
   return sc.ok;
 }
+
+// --- Voice assistant ---------------------------------------------------------
+
+bool voice_start() {
+  if (s_cfg == nullptr || s_cfg->voice == nullptr || !s_voice_sub.load()) {
+    return false;
+  }
+  voice_ring_clear();
+  s_voice_run = true;
+  s_voice_cmd.fetch_or(kVoiceCmdStart);
+  return true;
+}
+
+void voice_stop() {
+  if (s_cfg == nullptr || s_cfg->voice == nullptr) {
+    return;
+  }
+  s_voice_run = false;
+  voice_ring_clear();
+  // A start still pending is cancelled with it: HA never saw that run.
+  uint8_t cur = s_voice_cmd.load();
+  uint8_t next;
+  do {
+    next = (cur & kVoiceCmdStart) ? (uint8_t)(cur & ~kVoiceCmdStart)
+                                  : (uint8_t)(cur | kVoiceCmdStop);
+  } while (!s_voice_cmd.compare_exchange_weak(cur, next));
+}
+
+size_t voice_audio(const int16_t *pcm, size_t samples) {
+  if (s_voice_ring == nullptr || !s_voice_run.load()) {
+    return 0;
+  }
+  const uint8_t *src = reinterpret_cast<const uint8_t *>(pcm);
+  taskENTER_CRITICAL(&s_voice_mux);
+  const size_t room = (kVoiceRingBytes - s_voice_used) / 2;
+  const size_t n = samples < room ? samples : room;
+  for (size_t i = 0; i < n * 2; i++) {
+    s_voice_ring[s_voice_head] = src[i];
+    s_voice_head = (s_voice_head + 1) % kVoiceRingBytes;
+  }
+  s_voice_used += n * 2;
+  taskEXIT_CRITICAL(&s_voice_mux);
+  return n;
+}
+
+bool voice_subscribed() { return s_voice_sub.load(); }
 
 } // namespace esphome_api

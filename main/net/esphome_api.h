@@ -18,6 +18,10 @@
 
 #include "sys/i18n.h"
 
+namespace esphome_voice {
+struct EventMsg;
+}
+
 namespace esphome_api {
 
 enum class Kind : uint8_t {
@@ -104,6 +108,18 @@ struct Entity {
   bool refresh_when_busy = false;
 };
 
+// Voice Assistant (Assist satellite, audio over the API connection). All
+// callbacks run in the server task: copy, never block.
+struct VoiceHooks {
+  // A client subscribed with API audio (true), or unsubscribed / went away
+  // (false). Only one client holds the subscription at a time, like ESPHome.
+  void (*on_subscribe)(bool subscribed) = nullptr;
+  // VoiceAssistantResponse to voice_start(): ok = no error and port 0 (audio
+  // over the API; a UDP port is not supported and counts as a failure).
+  void (*on_response)(bool ok) = nullptr;
+  void (*on_event)(const esphome_voice::EventMsg &ev) = nullptr;
+};
+
 struct Config {
   const char *name;          // mDNS host and node name: [a-z0-9-], <= 31
   const char *friendly_name; // shown by HA
@@ -122,6 +138,9 @@ struct Config {
   // connection drops: the callee filters by id.
   void (*on_ha_state)(const char *entity_id, const char *attribute,
                       const char *state) = nullptr;
+  // Non-null: the device announces itself as a voice assistant (HA then
+  // creates an Assist satellite entity for it).
+  const VoiceHooks *voice = nullptr;
 };
 
 inline constexpr size_t kMaxEntities = 64;
@@ -196,5 +215,25 @@ bool fire_event(const char *name, const Kv *data, size_t n);
 bool call_action_sync(const char *service, const Kv *data, size_t n,
                       const char *response_template, char *out, size_t cap,
                       size_t *len);
+
+// --- Voice assistant ---------------------------------------------------------
+
+// Asks HA to start a pipeline run that begins with ITS wake word stage
+// (VoiceAssistantRequest start, flag USE_WAKE_WORD). Answer through
+// VoiceHooks::on_response. Safe from any task; false if no client holds the
+// voice subscription.
+bool voice_start();
+
+// Ends the current run (VoiceAssistantRequest start = false) and drops the
+// audio not sent yet. Safe from any task.
+void voice_stop();
+
+// Copies 16 kHz s16le mono samples for the current run; the server task
+// sends them as VoiceAssistantAudio. Returns the samples accepted (fewer
+// when the ring is full: the network is late, the oldest audio must not be
+// delayed further). Safe from any task, never blocks.
+size_t voice_audio(const int16_t *pcm, size_t samples);
+
+[[nodiscard]] bool voice_subscribed();
 
 } // namespace esphome_api
