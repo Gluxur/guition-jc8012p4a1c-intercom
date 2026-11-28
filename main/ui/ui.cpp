@@ -10,6 +10,7 @@
 #include "ui_settings.h"
 #include "ui_stats.h"
 #include "ui_usb.h"
+#include "ui_voice.h"
 #include "ui_weather_v3.h"
 
 #include "bsp.h"
@@ -52,6 +53,7 @@ static const uint32_t &kNetKo = ui::theme::active.ko;    // lien absent (rouge)
 static constexpr uint32_t kNetPeriodMs = 2 * 1000;
 static lv_obj_t *s_net_wifi = NULL;
 static lv_obj_t *s_net_ha = NULL;
+static lv_obj_t *s_net_mic = NULL;
 static lv_timer_t *s_net_timer = NULL;
 // Lu par la tâche de rendu vidéo (autre cœur) à chaque frame pour suspendre
 // l'écriture directe dans le framebuffer : atomic, pas volatile — `volatile` en
@@ -114,6 +116,8 @@ static void update_net_locked() {
   // peint (premier appel, ou retour sur l'écran).
   static int s_wifi_shown = -1;
   static int s_ha_shown = -1;
+  static int s_mic_shown = -1;
+  ui_voice::sync_indicator(s_net_mic, &s_mic_shown);
   const int wifi = wifi_net::link_up() ? 1 : 0;
   const int ha = esphome_api::connected() ? 1 : 0;
   if (wifi != s_wifi_shown) {
@@ -292,6 +296,8 @@ void create_screens(const Callbacks &cbs) {
   lv_label_set_text(s_net_ha, LV_SYMBOL_CHARGE);
   lv_obj_set_style_text_font(s_net_ha, &lv_font_montserrat_24, 0);
 
+  s_net_mic = ui_voice::create_indicator(net_box);
+
   update_net_locked();
   lv_obj_add_event_cb(s_home_scr, cb_home_screen_event, LV_EVENT_SCREEN_LOADED,
                       NULL);
@@ -328,6 +334,7 @@ void create_screens(const Callbacks &cbs) {
 
   ui_weather_v3::create_screen();
   ui_settings::create_screen(s_cbs);
+  ui_voice::create_overlay();
   ui_usb::create_screen();
   ui_call_viewer::create_screen();
   ui_calls::create_screen();

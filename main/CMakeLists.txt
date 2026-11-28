@@ -32,6 +32,7 @@ idf_component_register(
          "ui/theme.cpp"
          "ui/ui_stats.cpp"
          "ui/ui_usb.cpp"
+         "ui/ui_voice.cpp"
          "ui/ui_weather_v3.cpp"
          "ui/lottie_frames.cpp"
          "ui/premul_blend.cpp"
