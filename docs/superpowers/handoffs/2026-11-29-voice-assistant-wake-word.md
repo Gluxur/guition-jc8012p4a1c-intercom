@@ -27,7 +27,7 @@ en est et quoi faire ensuite.
 Pipeline HA de l'utilisateur : **`local stt and tts`** (faster-whisper fr,
 Piper `fr_FR-tom-medium`, openWakeWord en mot d'activation streaming).
 
-## Bloquant actuel : le wake word
+## Wake word
 
 `okay_nabu` (openWakeWord) **ne reconnaît pas la voix de l'utilisateur**,
 même au seuil 0.2 — vérifié en rejouant les enregistrements de debug HA
@@ -39,10 +39,10 @@ Cause probable : modèle entraîné sur des voix TTS anglaises.
 
 Prochaines étapes, dans l'ordre :
 
-1. **Résultat du test `alexa`** (fait par l'utilisateur le soir du 28) :
-   assistant → mot d'activation en streaming → `alexa`, beta.5 installée.
-   Si KO, essayer `hey_jarvis`.
-2. Si un modèle stock marche : valider les commandes
+1. ✅ **`alexa` marche** (testé par l'utilisateur le 28 au soir, beta.5) :
+   la voix de l'utilisateur déclenche bien avec ce modèle stock. Confirme
+   que firmware + HA sont bons et que seul `okay_nabu` est en cause.
+2. Valider les commandes avec `alexa`
    (« ferme les volets à l'étage », « je vais me coucher » → scène),
    cf. ancien handoff § 2.5–2.7.
 3. Puis **entraîner « Hé Maison »** (ancien handoff § 2.8 ; graphie
