@@ -1,0 +1,74 @@
+#pragma once
+
+// Voice Assistant messages of the ESPHome native API (esphome api.proto,
+// checked 2026-11-28): encoding/decoding only, no I/O — host-tested.
+// "Device" = this board (ESPHome calls it the server), "client" = HA.
+
+#include <cstddef>
+#include <cstdint>
+
+namespace esphome_pb {
+class Writer;
+}
+
+namespace esphome_voice {
+
+// DeviceInfoResponse.voice_assistant_feature_flags (field 17), bits of
+// esphome voice_assistant.h: VOICE_ASSISTANT (1) | API_AUDIO (4). Nothing
+// else: no speaker, no timers, no announcements.
+inline constexpr uint32_t kFeatureFlags = 1u | 4u;
+// SubscribeVoiceAssistantRequest.flags
+inline constexpr uint32_t kSubscribeApiAudio = 1;
+// VoiceAssistantRequest.flags
+inline constexpr uint32_t kRequestUseVad = 1;
+inline constexpr uint32_t kRequestUseWakeWord = 2;
+
+// VoiceAssistantEvent values used by the app.
+enum class Event : uint32_t {
+  kError = 0,
+  kRunStart = 1,
+  kRunEnd = 2,
+  kSttStart = 3,
+  kSttEnd = 4,
+  kIntentStart = 5,
+  kIntentEnd = 6,
+  kTtsStart = 7,
+  kTtsEnd = 8,
+  kWakeWordStart = 9,
+  kWakeWordEnd = 10,
+  kSttVadStart = 11,
+  kSttVadEnd = 12,
+};
+
+struct Subscribe {
+  bool subscribe;
+  uint32_t flags;
+};
+
+struct Response {
+  uint32_t port; // 0 = audio goes over the API connection
+  bool error;
+};
+
+// VoiceAssistantEventResponse with the data pairs the app reads copied out
+// (NUL-terminated, truncated): "text" (STT_END, TTS_START), "code" and
+// "message" (ERROR). Other pairs are ignored.
+struct EventMsg {
+  uint32_t type;
+  char text[192];
+  char code[48];
+  char message[96];
+};
+
+// false = malformed (truncated field, bad wire type).
+bool decode_subscribe(const uint8_t *p, size_t n, Subscribe *out);
+bool decode_response(const uint8_t *p, size_t n, Response *out);
+bool decode_event(const uint8_t *p, size_t n, EventMsg *out);
+
+// VoiceAssistantRequest (id 90).
+void encode_request(esphome_pb::Writer &w, bool start, uint32_t flags);
+// VoiceAssistantAudio (id 106): `bytes` of s16le PCM, or end of stream.
+void encode_audio(esphome_pb::Writer &w, const void *pcm, size_t bytes,
+                  bool end);
+
+} // namespace esphome_voice

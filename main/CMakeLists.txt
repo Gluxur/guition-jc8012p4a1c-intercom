@@ -36,6 +36,7 @@ idf_component_register(
          "net/esphome_api.cpp"
          "net/esphome_frame.cpp"
          "net/esphome_pb.cpp"
+         "net/esphome_voice_pb.cpp"
          "net/file_path.cpp"
          "net/file_server.cpp"
          "net/gcal.cpp"
