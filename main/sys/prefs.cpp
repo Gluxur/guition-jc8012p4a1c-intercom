@@ -29,6 +29,7 @@ constexpr char kThemeKey[] = "theme";
 constexpr char kLangKey[] = "lang";
 constexpr char kBetaKey[] = "beta";
 constexpr char kPresCapKey[] = "pres_cap";
+constexpr char kVoiceKey[] = "voice";
 // Indexées par HaEntity. <= 15 caractères (limite NVS).
 constexpr const char *kEntityKeys[] = {"ent_gate", "ent_weather", "ent_cal"};
 constexpr size_t kEntityCount = sizeof(kEntityKeys) / sizeof(kEntityKeys[0]);
@@ -59,6 +60,9 @@ std::atomic<bool> s_beta{false};
 
 // Écrit par la tâche de l'API, lu par la tâche presence : atomique.
 std::atomic<bool> s_pres_cap{false};
+
+// Écrit par la tâche LVGL et la tâche de l'API, lu par voice_mic : atomique.
+std::atomic<bool> s_voice{false};
 
 // Écrit par la tâche LVGL, lu par mic_send au décroché : atomique.
 std::atomic<EchoCancel> s_echo{EchoCancel::kHalfDuplex};
@@ -173,6 +177,9 @@ void init() {
   if (nvs_get_u8(handle, kPresCapKey, &val) == ESP_OK) {
     s_pres_cap.store(val != 0);
   }
+  if (nvs_get_u8(handle, kVoiceKey, &val) == ESP_OK) {
+    s_voice.store(val != 0);
+  }
   if (nvs_get_u8(handle, kEchoKey, &val) == ESP_OK &&
       val <= static_cast<uint8_t>(EchoCancel::kHalfDuplex)) {
     s_echo.store(static_cast<EchoCancel>(val));
@@ -200,7 +207,8 @@ void init() {
   ESP_LOGI(TAG,
            "ne pas déranger : %s | stats : %s | volume sonnerie : %u %% | "
            "journal SD : %s | sonnerie : %s | serveur fichiers : %s | "
-           "écho : %u | thème : %u | langue : %u | canal : %s",
+           "écho : %u | thème : %u | langue : %u | canal : %s | "
+           "assistant vocal : %s",
            s_dnd.load() ? "actif" : "inactif",
            s_show_stats.load() ? "affichées" : "masquées",
            (unsigned)s_ring_volume.load(),
@@ -208,7 +216,8 @@ void init() {
            s_ring_file[0] ? s_ring_file : "(interne)",
            s_file_server.load() ? "actif" : "inactif",
            (unsigned)s_echo.load(), (unsigned)s_theme.load(),
-           (unsigned)s_lang.load(), s_beta.load() ? "bêta" : "stable");
+           (unsigned)s_lang.load(), s_beta.load() ? "bêta" : "stable",
+           s_voice.load() ? "actif" : "inactif");
 }
 
 bool dnd() { return s_dnd.load(); }
@@ -347,6 +356,20 @@ void set_presence_captures(bool on) {
     return;
   }
   nvs_set_u8(handle, kPresCapKey, on ? 1 : 0);
+  nvs_commit(handle);
+  nvs_close(handle);
+}
+
+bool voice_assistant() { return s_voice.load(); }
+
+void set_voice_assistant(bool on) {
+  s_voice.store(on);
+  nvs_handle_t handle;
+  if (nvs_open(kNamespace, NVS_READWRITE, &handle) != ESP_OK) {
+    ESP_LOGE(TAG, "nvs_open %s en écriture : réglage non persisté", kNamespace);
+    return;
+  }
+  nvs_set_u8(handle, kVoiceKey, on ? 1 : 0);
   nvs_commit(handle);
   nvs_close(handle);
 }

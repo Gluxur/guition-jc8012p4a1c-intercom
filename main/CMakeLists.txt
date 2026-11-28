@@ -18,6 +18,8 @@ idf_component_register(
          "app/presence.cpp"
          "app/screenshot.cpp"
          "app/video_mjpeg.cpp"
+         "app/voice_assist.cpp"
+         "app/voice_assist_logic.cpp"
          "ui/gate_style.cpp"
          "ui/ui.cpp"
          "ui/ui_agenda.cpp"

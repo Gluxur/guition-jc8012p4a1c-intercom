@@ -155,6 +155,7 @@ enum class Str : uint16_t {
   kSettingsTheme,
   kSettingsLanguage,
   kSettingsFileServer,
+  kSettingsVoice,
   kSettingsWifiPassword,
   kSettingsServer,
   kSettingsFromNvs,
@@ -234,6 +235,7 @@ enum class Str : uint16_t {
   kHaEntShowStats,
   kHaEntSdLog,
   kHaEntFileServer,
+  kHaEntVoice,
   kHaEntBetaChannel,
   kHaEntRing,
   kHaEntAckMissed,
@@ -260,6 +262,11 @@ enum class Str : uint16_t {
   kHaEntOtaStatus,
   kHaEntInCall,
   kHaEntPresence,
+  // --- Assistant vocal (retour à l'écran)
+  kVoiceListening,
+  kVoiceDone,
+  kVoiceError,
+
   kCount
 };
 

@@ -79,6 +79,7 @@ lv_obj_t *s_sw_dnd = nullptr;
 lv_obj_t *s_sw_stats = nullptr;
 lv_obj_t *s_sw_sdlog = nullptr;
 lv_obj_t *s_sw_filesrv = nullptr;
+lv_obj_t *s_sw_voice = nullptr;
 lv_obj_t *s_lbl_filesrv = nullptr;
 lv_obj_t *s_slider_ring = nullptr;
 lv_obj_t *s_lbl_ring = nullptr;
@@ -370,6 +371,13 @@ void cb_file_server(lv_event_t *e) {
   }
   prefs::set_file_server(on);
   refresh_file_server_url();
+}
+
+// Interrupteur : persisté à chaque bascule, comme cb_file_server. La tâche
+// voice_mic relit la préférence à chaque tour (50 ms) : rien d'autre à piloter.
+void cb_voice(lv_event_t *e) {
+  lv_obj_t *sw = static_cast<lv_obj_t *>(lv_event_get_target(e));
+  prefs::set_voice_assistant(lv_obj_has_state(sw, LV_STATE_CHECKED));
 }
 
 // Pas d'ESP_LOG ici, même raison que cb_backlight : LV_EVENT_VALUE_CHANGED part
@@ -820,6 +828,12 @@ void create_screen(const ui::Callbacks &cbs) {
   lv_obj_set_pos(s_lbl_filesrv, kLabelW + 120, 16);
   lv_label_set_text(s_lbl_filesrv, "");
 
+  lv_obj_t *row_voice = make_row(i18n::t(Str::kSettingsVoice), kRowH);
+  s_sw_voice = lv_switch_create(row_voice);
+  lv_obj_set_pos(s_sw_voice, kLabelW, 8);
+  lv_obj_set_size(s_sw_voice, 90, 46);
+  lv_obj_add_event_cb(s_sw_voice, cb_voice, LV_EVENT_VALUE_CHANGED, nullptr);
+
   // 500 ms suffisent : le seul événement à rattraper est l'auto-désarmement à
   // 30 s. Le timer filtre sur l'écran actif, il ne coûte rien ailleurs.
   lv_timer_create(cb_ring_test_timer, 500, nullptr);
@@ -897,6 +911,13 @@ void open_screen_from_event() {
     lv_obj_remove_state(s_sw_filesrv, LV_STATE_CHECKED);
   }
   refresh_file_server_url();
+
+  // Peut avoir changé depuis Home Assistant.
+  if (prefs::voice_assistant()) {
+    lv_obj_add_state(s_sw_voice, LV_STATE_CHECKED);
+  } else {
+    lv_obj_remove_state(s_sw_voice, LV_STATE_CHECKED);
+  }
 
   const uint8_t rv = prefs::ring_volume();
   lv_slider_set_value(s_slider_ring, rv, LV_ANIM_OFF);

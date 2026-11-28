@@ -19,6 +19,7 @@
 #include "app/ha_entity_id.h"
 #include "app/presence.h"
 #include "app/screenshot.h"
+#include "app/voice_assist.h"
 #include "app_config.h"
 #include "bsp.h"
 #include "media/ringtone.h"
@@ -120,6 +121,9 @@ void s_filesrv(bool on) {
   }
   prefs::set_file_server(on);
 }
+
+bool g_voice() { return prefs::voice_assistant(); }
+void s_voice(bool on) { prefs::set_voice_assistant(on); }
 
 bool g_call() { return camera_session::active(); }
 
@@ -481,6 +485,14 @@ const Entity kEntities[] = {
      .category = Category::kConfig,
      .get_bool = g_filesrv,
      .set_bool = s_filesrv},
+    // Changing this object_id would create a new entity in HA.
+    {.kind = Kind::kSwitch,
+     .object_id = "voice_assistant",
+     .name = Str::kHaEntVoice,
+     .icon = "mdi:microphone-message",
+     .category = Category::kConfig,
+     .get_bool = g_voice,
+     .set_bool = s_voice},
 
     // --- Actions -----------------------------------------------------------
     // The doorbell: what an HA automation presses when the street button
@@ -693,6 +705,7 @@ void init(const Hooks &hooks) {
   s_cfg.busy = busy;
   s_cfg.on_ha_ready = on_ha_ready;
   s_cfg.on_ha_state = gate::on_ha_state;
+  s_cfg.voice = voice_assist::hooks();
   if (!esphome_api::start(s_cfg)) {
     ESP_LOGE(TAG, "ESPHome API not started: Home Assistant cannot reach the board");
   }

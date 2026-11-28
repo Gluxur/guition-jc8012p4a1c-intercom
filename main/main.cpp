@@ -18,6 +18,7 @@
 #include "app/mic_session.h"
 #include "app/presence.h"
 #include "app/screenshot.h"
+#include "app/voice_assist.h"
 #include "app/video_mjpeg.h"
 #include "media/g711.h"
 #include "media/ringtone.h"
@@ -427,6 +428,12 @@ extern "C" void app_main(void) {
 
   // ESPHome native API: mDNS + server on 6053. After Wi-Fi (mDNS registers on
   // the STA netif); the server waits for the link if it is still down.
+  // Assistant vocal : AVANT ha_api::init, HA peut s'abonner dès sa première
+  // connexion et les hooks postent dans la file créée ici. Ne fait rien tant
+  // que le réglage est coupé (défaut).
+  if (!voice_assist::init()) {
+    ESP_LOGE(TAG, "assistant vocal indisponible");
+  }
   ha_api::init({ring_cb});
   // After ha_api::init: the watch slot must exist before HA's first
   // subscription request, or the gate's state is only asked for at the next

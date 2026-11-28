@@ -91,6 +91,15 @@ void set_beta_channel(bool on);
 // Applique et persiste. Même contrat que set_dnd (effet immédiat).
 void set_presence_captures(bool on);
 
+// Assistant vocal : micro envoyé en continu à Home Assistant (wake word côté
+// HA). Défaut : coupé — le son de la pièce ne part pas sans décision de
+// l'utilisateur, y compris après une OTA. Écrit depuis la tâche LVGL et la
+// tâche de l'API, lu par la tâche voice_mic.
+[[nodiscard]] bool voice_assistant();
+
+// Applique et persiste. Effet immédiat.
+void set_voice_assistant(bool on);
+
 // Serveur de fichiers Wi-Fi. Défaut : éteint. Toute IO sur la carte ajoute de
 // la gigue au drain TCP du flux MJPEG ; un serveur permanent serait une porte
 // ouverte en permanence sur ce chemin. Lu au boot par app_main, écrit depuis la
