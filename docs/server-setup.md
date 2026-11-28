@@ -233,6 +233,42 @@ The key is the `noise_psk` of the ESPHome entry in Home Assistant's
 `/config/.storage/core.config_entries` (diagnostics downloads redact it).
 Treat it like a password.
 
+### Voice assistant ("Hé Maison")
+
+The tablet can act as an Assist satellite: while idle it streams its
+microphone (16 kHz) to Home Assistant, which detects the wake word, transcribes
+and runs the command. The tablet only shows the result. Nothing is streamed
+during a ring, a call, a camera view or an OTA.
+
+1. Turn it on: *Configuration → Assistant vocal* on the tablet, or the switch
+   **Voice assistant** on the device page (category configuration). Off by
+   default. While audio is sent, a microphone icon shows next to the Wi-Fi and
+   HA icons.
+2. After the update HA shows an **Assist satellite** entity for the device.
+   On its page pick the pipeline (language French).
+3. Pipeline (*Settings → Voice assistants*):
+   - **Wake word**: openWakeWord (add-on or Wyoming container on the NUC) with
+     a custom model "Hé Maison" / "OK Maison". A single short word such as
+     "Maison" triggers too often. Train it with the openWakeWord training
+     notebook (synthetic French voices), copy the `.tflite` to the add-on's
+     custom model folder, restart the add-on, then select it in the pipeline's
+     wake word section.
+   - **Speech-to-text**: Speech-to-Phrase for a fixed set of commands (fast,
+     French), Whisper for free sentences.
+   - Text-to-speech can stay empty: the tablet does not play answers.
+4. Commands:
+   - "ferme les volets à l'étage": built-in intent; "étage" must exist as a
+     **floor** (or area) in HA, with the covers assigned to it.
+   - "je vais me coucher": an automation with a **Sentence** trigger
+     (`je vais me coucher`) whose action activates the scene.
+
+Troubleshooting from the board logs (tag `voice`): `Home Assistant abonné`,
+`wake word`, `compris : "..."`. An `erreur HA wake-provider-missing` means
+the pipeline has no wake word engine: the tablet stops retrying until the
+switch is toggled or HA reconnects. Each codec switch logs
+`codec 16000 Hz en N us`; the switch back to 8000 Hz happens on the ring path
+and must stay under 50 ms.
+
 ### Firmware updates
 
 Nothing to set up: the "Firmware" update entity offers the latest GitHub

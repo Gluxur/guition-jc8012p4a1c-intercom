@@ -130,6 +130,15 @@ the go2rtc stream.
   sides cannot talk at once. The `semi-duplex: micro baissé X %` log line at
   each hang-up is used to tune `kFarThreshold`.
 - Ringtone WAVs must be near **−1 dBFS**: the firmware never normalises.
+- **Codec rate switch (8 ↔ 16 kHz)** for the voice assistant: both I2S
+  channels are disabled, re-clocked (`i2s_channel_reconfig_std_clock`, MCLK =
+  256 × fs) and the ES8311 dividers rewritten through its `set_fs`, DAC muted
+  meanwhile. Closing/reopening the `esp_codec_dev` handles instead would power
+  the codec and the PA down (pop). `i2s_channel_disable` waits for a read in
+  flight, so the switch costs at most one 32 ms frame plus the I2C writes.
+  Budget on the ring path: **< 50 ms**; each switch logs
+  `codec <hz> Hz en <us> us`. Not measured on silicon yet (2026-11-28): run the
+  test_apps case `[audio]` "bascule 8 -> 16 -> 8 kHz".
 
 ## microSD, USB and the SDMMC controller
 
