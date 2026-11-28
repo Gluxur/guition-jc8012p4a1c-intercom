@@ -61,12 +61,29 @@ TEST(EsphomeVoicePb, FeatureFlagsAreVoiceAndApiAudio) {
   EXPECT_EQ(esphome_voice::kFeatureFlags, 5u);
 }
 
-TEST(EsphomeVoicePb, SubscribeApiAudio) {
-  const uint8_t msg[] = {0x08, 0x01, 0x10, 0x01};
+// What Home Assistant really sends: aioesphomeapi encodes API audio as
+// 1 << 2 (api.proto comment: "Not 2 or 4: aioesphomeapi sends API audio as
+// 1 << 2"), not the proto's API_AUDIO = 1. ESPHome accepts any subscription
+// and learns the transport from the response port; so must we.
+TEST(EsphomeVoicePb, SubscribeFromHomeAssistantIsAccepted) {
+  const uint8_t msg[] = {0x08, 0x01, 0x10, 0x04};
   esphome_voice::Subscribe s{};
   ASSERT_TRUE(esphome_voice::decode_subscribe(msg, sizeof msg, &s));
   EXPECT_TRUE(s.subscribe);
-  EXPECT_EQ(s.flags, esphome_voice::kSubscribeApiAudio);
+  EXPECT_EQ(s.flags, 4u);
+  EXPECT_TRUE(esphome_voice::accepts(s));
+}
+
+TEST(EsphomeVoicePb, SubscribeWithoutFlagsIsAccepted) {
+  const uint8_t msg[] = {0x08, 0x01};
+  esphome_voice::Subscribe s{};
+  ASSERT_TRUE(esphome_voice::decode_subscribe(msg, sizeof msg, &s));
+  EXPECT_TRUE(esphome_voice::accepts(s));
+}
+
+TEST(EsphomeVoicePb, UnsubscribeIsNotAccepted) {
+  const esphome_voice::Subscribe s{false, 4};
+  EXPECT_FALSE(esphome_voice::accepts(s));
 }
 
 TEST(EsphomeVoicePb, UnsubscribeIsEmptyMessage) {

@@ -17,8 +17,6 @@ namespace esphome_voice {
 // esphome voice_assistant.h: VOICE_ASSISTANT (1) | API_AUDIO (4). Nothing
 // else: no speaker, no timers, no announcements.
 inline constexpr uint32_t kFeatureFlags = 1u | 4u;
-// SubscribeVoiceAssistantRequest.flags
-inline constexpr uint32_t kSubscribeApiAudio = 1;
 // VoiceAssistantRequest.flags
 inline constexpr uint32_t kRequestUseVad = 1;
 inline constexpr uint32_t kRequestUseWakeWord = 2;
@@ -64,6 +62,12 @@ struct EventMsg {
 bool decode_subscribe(const uint8_t *p, size_t n, Subscribe *out);
 bool decode_response(const uint8_t *p, size_t n, Response *out);
 bool decode_event(const uint8_t *p, size_t n, EventMsg *out);
+
+// Whether a decoded subscription takes the voice assistant. The flags are NOT
+// a reliable transport hint: aioesphomeapi sends API audio as 1 << 2 while
+// api.proto says 1. Like ESPHome, any subscribe = true is accepted; the
+// transport comes from VoiceAssistantResponse.port (0 = API audio).
+[[nodiscard]] bool accepts(const Subscribe &s);
 
 // VoiceAssistantRequest (id 90).
 void encode_request(esphome_pb::Writer &w, bool start, uint32_t flags);

@@ -40,6 +40,17 @@ void Machine::to_idle(int64_t retry_at) {
   retry_at_ = retry_at;
 }
 
+int64_t Machine::backoff(int64_t base) {
+  int64_t d = base;
+  for (uint8_t i = 0; i < fails_ && d < kMaxBackoffUs; i++) {
+    d *= 2;
+  }
+  if (fails_ < 255) {
+    fails_++;
+  }
+  return d < kMaxBackoffUs ? d : kMaxBackoffUs;
+}
+
 Action Machine::tick(bool enabled, bool subscribed, bool audio_free,
                      int64_t now_us) {
   if (fb_hide_armed_ && now_us >= fb_hide_at_) {
@@ -49,6 +60,7 @@ Action Machine::tick(bool enabled, bool subscribed, bool audio_free,
     const bool was_run = wants_wide();
     state_ = State::kOff;
     free_ = false;
+    fails_ = 0;
     return was_run ? Action::kStop : Action::kNone;
   }
   if (audio_free && !free_) {
@@ -69,7 +81,7 @@ Action Machine::tick(bool enabled, bool subscribed, bool audio_free,
     return Action::kNone;
   }
   if (state_ == State::kStarting && now_us >= start_deadline_) {
-    to_idle(now_us + kRetryUs);
+    to_idle(now_us + backoff(kRetryUs));
     return Action::kStop;
   }
   if (state_ == State::kIdle && now_us - free_since_ >= kFreeHoldUs &&
@@ -88,13 +100,14 @@ void Machine::on_response(bool ok, int64_t now_us) {
   if (ok) {
     state_ = State::kStreaming;
   } else {
-    to_idle(now_us + kRetryUs);
+    to_idle(now_us + backoff(kRetryUs));
   }
 }
 
 void Machine::on_event(const esphome_voice::EventMsg &ev, int64_t now_us) {
   switch (static_cast<Event>(ev.type)) {
   case Event::kWakeWordEnd:
+    fails_ = 0; // le pipeline fonctionne de bout en bout jusqu'ici
     set_fb(Fb::kListening, "");
     break;
   case Event::kSttEnd:
@@ -129,7 +142,7 @@ void Machine::on_event(const esphome_voice::EventMsg &ev, int64_t now_us) {
       break;
     }
     if (wants_wide()) {
-      to_idle(now_us + kErrorRetryUs);
+      to_idle(now_us + backoff(kErrorRetryUs));
     }
     set_fb(Fb::kError, ev.message);
     fb_hide_armed_ = true;
@@ -146,6 +159,7 @@ void Machine::on_unsubscribed() {
   }
   // Nouvelle connexion = nouveau délai de voie libre.
   free_ = false;
+  fails_ = 0;
 }
 
 } // namespace voice_logic

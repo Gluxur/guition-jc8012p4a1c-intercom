@@ -965,15 +965,10 @@ void on_voice_subscribe(Client &c, const uint8_t *data, size_t len) {
       !esphome_voice::decode_subscribe(data, len, &sub)) {
     return;
   }
-  if (!sub.subscribe) {
+  if (!esphome_voice::accepts(sub)) {
     if (c.sub_voice) {
       voice_unsubscribe(c);
     }
-    return;
-  }
-  if ((sub.flags & esphome_voice::kSubscribeApiAudio) == 0) {
-    // UDP audio only: not implemented (esphome is deprecating it too).
-    ESP_LOGW(TAG, "%s: voice subscription without API audio, ignored", c.peer);
     return;
   }
   for (const Client &o : s_clients) {
@@ -1011,6 +1006,19 @@ size_t voice_ring_pop(uint8_t *out, size_t cap) {
   return n;
 }
 
+// The socket can take more right now. Audio must never block the server task:
+// send_all would wait up to SO_SNDTIMEO (3 s) on a Wi-Fi stall and then close
+// the client — taking down with it the doorbell button and every command,
+// which this same task serves. A busy socket drops audio instead (the ring
+// overflows), which only costs HA a gap in the wake word stream.
+bool writable_now(int fd) {
+  fd_set wr;
+  FD_ZERO(&wr);
+  FD_SET(fd, &wr);
+  timeval tv = {0, 0};
+  return select(fd + 1, nullptr, &wr, nullptr, &tv) > 0 && FD_ISSET(fd, &wr);
+}
+
 void drain_voice() {
   if (s_cfg->voice == nullptr) {
     return;
@@ -1035,6 +1043,9 @@ void drain_voice() {
   // 20 ms loop ever accumulates.
   static uint8_t chunk[kVoiceChunkBytes];
   for (int k = 0; k < 8 && s_voice_run.load(); k++) {
+    if (!writable_now(c->fd)) {
+      break;
+    }
     const size_t n = voice_ring_pop(chunk, sizeof chunk);
     if (n == 0) {
       break;

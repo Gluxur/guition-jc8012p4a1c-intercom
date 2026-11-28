@@ -35,6 +35,8 @@ inline constexpr int64_t kStartTimeoutUs = 5000000;
 inline constexpr int64_t kRetryUs = 5000000;
 inline constexpr int64_t kErrorRetryUs = 2000000;
 inline constexpr int64_t kFbHideUs = 4000000;
+// Plafond du délai de reprise après échecs consécutifs (doublé à chaque échec).
+inline constexpr int64_t kMaxBackoffUs = 60000000;
 
 class Machine {
 public:
@@ -61,6 +63,9 @@ public:
 private:
   void set_fb(Fb fb, const char *text);
   void to_idle(int64_t retry_at);
+  // Délai avant la prochaine tentative après un échec : `base`, doublé à
+  // chaque échec consécutif, plafonné à kMaxBackoffUs.
+  int64_t backoff(int64_t base);
 
   State state_ = State::kOff;
   bool free_ = false;
@@ -72,6 +77,7 @@ private:
   uint32_t fb_seq_ = 0;
   bool fb_hide_armed_ = false;
   int64_t fb_hide_at_ = 0;
+  uint8_t fails_ = 0; // échecs consécutifs ; remis à 0 par un wake word entendu
 };
 
 } // namespace voice_logic

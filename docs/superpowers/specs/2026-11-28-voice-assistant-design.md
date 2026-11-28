@@ -68,7 +68,7 @@ understood and whether it worked.
 | Message | id | Direction | Fields used |
 |---|---|---|---|
 | DeviceInfoResponse | 10 | device → HA | `voice_assistant_feature_flags = 17` (uint32) |
-| SubscribeVoiceAssistantRequest | 89 | HA → device | `subscribe = 1` (bool), `flags = 2` (uint32; `API_AUDIO = 1`) |
+| SubscribeVoiceAssistantRequest | 89 | HA → device | `subscribe = 1` (bool), `flags = 2` (uint32; NOT a transport hint: aioesphomeapi sends API audio as `1 << 2` while the proto says 1 — accept any `subscribe = true`, like ESPHome) |
 | VoiceAssistantRequest | 90 | device → HA | `start = 1`, `conversation_id = 2`, `flags = 3` (`USE_VAD = 1`, `USE_WAKE_WORD = 2`), `audio_settings = 4`, `wake_word_phrase = 5` |
 | VoiceAssistantResponse | 91 | HA → device | `port = 1` (0 = audio over the API), `error = 2` |
 | VoiceAssistantEventResponse | 92 | HA → device | `event_type = 1`, repeated `data = 2` {`name = 1`, `value = 2`} |

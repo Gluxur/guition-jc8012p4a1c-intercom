@@ -256,4 +256,53 @@ TEST(VoiceLogic, ListeningWithoutSttHides) {
   EXPECT_EQ(m.feedback(), Fb::kHidden);
 }
 
+// A pipeline that fails every run (broken STT, deleted wake word entity):
+// each retry waits twice as long, up to kMaxBackoffUs, instead of a fixed
+// 2 s loop that flips the codec and floods both logs forever.
+TEST(VoiceLogic, RepeatedErrorsBackOffExponentially) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  int64_t expect = voice_logic::kErrorRetryUs;
+  for (int i = 0; i < 8; i++) {
+    m.on_event(ev(Event::kError, "", "pipeline-not-found", "x"), now);
+    EXPECT_EQ(m.tick(true, true, true, now + expect - 1), Action::kNone) << i;
+    now += expect;
+    ASSERT_EQ(m.tick(true, true, true, now), Action::kStart) << i;
+    m.on_response(true, now);
+    expect = expect * 2 > voice_logic::kMaxBackoffUs ? voice_logic::kMaxBackoffUs
+                                                     : expect * 2;
+  }
+  EXPECT_EQ(expect, voice_logic::kMaxBackoffUs);
+}
+
+TEST(VoiceLogic, StartFailuresBackOffToo) {
+  int64_t now = 0;
+  Machine m = started(&now);
+  m.on_response(false, now);
+  now += voice_logic::kRetryUs;
+  ASSERT_EQ(m.tick(true, true, true, now), Action::kStart);
+  m.on_response(false, now);
+  EXPECT_EQ(m.tick(true, true, true, now + 2 * voice_logic::kRetryUs - 1),
+            Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, now + 2 * voice_logic::kRetryUs),
+            Action::kStart);
+}
+
+TEST(VoiceLogic, WakeWordResetsBackoff) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kError, "", "pipeline-not-found"), now);
+  now += voice_logic::kErrorRetryUs;
+  ASSERT_EQ(m.tick(true, true, true, now), Action::kStart);
+  m.on_response(true, now);
+  // A run that hears the wake word proves the pipeline works.
+  m.on_event(ev(Event::kWakeWordEnd), now);
+  m.on_event(ev(Event::kRunEnd), now);
+  ASSERT_EQ(m.tick(true, true, true, now), Action::kStart);
+  m.on_response(true, now);
+  m.on_event(ev(Event::kError, "", "pipeline-not-found"), now);
+  EXPECT_EQ(m.tick(true, true, true, now + voice_logic::kErrorRetryUs),
+            Action::kStart);
+}
+
 } // namespace

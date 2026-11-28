@@ -110,4 +110,6 @@ void encode_audio(esphome_pb::Writer &w, const void *pcm, size_t bytes,
   w.boolean(2, end);
 }
 
+bool accepts(const Subscribe &s) { return s.subscribe; }
+
 } // namespace esphome_voice
