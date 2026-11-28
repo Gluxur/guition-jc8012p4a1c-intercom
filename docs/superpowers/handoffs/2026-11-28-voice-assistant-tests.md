@@ -52,16 +52,16 @@ Les noms de menus sont ceux de HA en français ; entre parenthèses l'anglais.
 
 ### 2.1 Prérequis
 
-- Profil utilisateur (clic sur ton nom en bas à gauche) → **Mode avancé** ON.
-  Sans lui, la section « mot d'activation en streaming » du pipeline est
-  masquée.
+- Compte HA administrateur. (Plus de « mode avancé » à activer : l'interrupteur
+  du profil a disparu dans les versions 2026.)
 - La tablette en **v3.0.0-beta.3** et connectée à HA (entités Visiophone
   disponibles).
 
 ### 2.2 Installer les moteurs (sur le NUC)
 
-HA OS / Supervised : *Paramètres → Modules complémentaires → Boutique*
-(*Settings → Add-ons → Add-on store*).
+HA OS / Supervised : *Paramètres → Applications → Boutique* (anciennement
+*Modules complémentaires* / *Add-ons* ; les add-ons s'appellent désormais
+« apps »).
 
 1. **openWakeWord** → Installer → cocher *Démarrage au boot* → Démarrer.
 2. **Speech-to-Phrase** → Installer → Démarrer. Rapide et en français, mais ne
@@ -93,9 +93,11 @@ HA en Docker (pas d'add-ons) : conteneurs `rhasspy/wyoming-openwakeword`
 | Agent de conversation | Home Assistant (cocher *Préférer la gestion locale* si un LLM est aussi configuré) |
 | Reconnaissance vocale (STT) | Speech-to-Phrase (ou faster-whisper), langue Français |
 | Synthèse vocale (TTS) | Piper, voix française (ex. `fr_FR-siwis-medium`), ou aucune |
-| Mot d'activation en streaming (*Streaming wake word*) | moteur **openWakeWord**, mot **ok_nabu** pour commencer |
 
-Créer. La ligne « mot d'activation » n'apparaît qu'en mode avancé.
+Créer, puis ajouter le mot d'activation : dans l'assistant `Maison`, menu
+**⋮** en haut à droite → **Ajouter un mot d'activation en streaming**
+(*Add streaming wake word*) → moteur **openwakeword** → mot **ok_nabu** pour
+commencer. Enregistrer.
 
 ### 2.4 Rattacher la tablette
 
@@ -156,7 +158,10 @@ Tester au clavier comme au § 2.6.4, puis à la voix.
    *Samba share* ou *File editor*) ; en Docker, dans le dossier monté
    avec `--custom-model-dir`.
 3. Redémarrer l'add-on openWakeWord.
-4. Pipeline `Maison` → mot d'activation → choisir `hey_maizon`.
+4. Assistant `Maison` → section mot d'activation en streaming → choisir
+   `hey_maizon`. Il n'apparaît PAS dans un sélecteur de wake word de la fiche
+   ESPHome : celui-là sert aux modèles microWakeWord embarqués, pas à notre
+   cas (wake word détecté par HA).
 5. Trop de faux déclenchements, ou pas assez : ré-entraîner avec plus
    d'échantillons ou une autre graphie ; un mot seul comme « Maison »
    déclenche trop souvent.
