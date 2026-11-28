@@ -1,0 +1,77 @@
+#pragma once
+
+// Décision pure de l'assistant vocal (satellite Assist de Home Assistant,
+// wake word détecté côté HA) : quand démarrer/arrêter un « run » du pipeline,
+// quand envoyer l'audio, quoi afficher. Calquée sur le mode continu
+// d'esphome (voice_assistant.cpp) : un run par wake word, relancé dès
+// RUN_END. Sans ESP-IDF : testée sur host (test/test_voice_assist_logic.cpp).
+
+#include <cstdint>
+
+namespace esphome_voice {
+struct EventMsg;
+}
+
+namespace voice_logic {
+
+enum class State : uint8_t {
+  kOff,       // désactivé par l'utilisateur
+  kIdle,      // en attente : voie libre, abonnement HA, délai de reprise
+  kStarting,  // VoiceAssistantRequest envoyée, réponse attendue
+  kStreaming, // micro envoyé à HA (wake word puis STT)
+  kAwaiting,  // STT terminé, attente de RUN_END (plus d'audio)
+  kHalted,    // HA n'a pas de moteur de wake word : pas de relance en boucle
+};
+
+enum class Action : uint8_t { kNone, kStart, kStop };
+
+// Retour à l'écran.
+enum class Fb : uint8_t { kHidden, kListening, kHeard, kDone, kError };
+
+// Voie libre (pas de sonnerie ni d'appel) depuis au moins ce délai avant de
+// reprendre le codec : évite de rebasculer 8/16 kHz entre deux sonneries.
+inline constexpr int64_t kFreeHoldUs = 1000000;
+inline constexpr int64_t kStartTimeoutUs = 5000000;
+inline constexpr int64_t kRetryUs = 5000000;
+inline constexpr int64_t kErrorRetryUs = 2000000;
+inline constexpr int64_t kFbHideUs = 4000000;
+
+class Machine {
+public:
+  // Appelée périodiquement par la tâche micro. `audio_free` : rien d'autre
+  // n'utilise le codec (sonnerie, appel, caméra, OTA).
+  Action tick(bool enabled, bool subscribed, bool audio_free, int64_t now_us);
+  // VoiceAssistantResponse : ok = pas d'erreur et audio par l'API (port 0).
+  void on_response(bool ok, int64_t now_us);
+  void on_event(const esphome_voice::EventMsg &ev, int64_t now_us);
+  // Client HA parti ou désabonné : le run en cours n'existe plus côté HA.
+  void on_unsubscribed();
+
+  [[nodiscard]] State state() const { return state_; }
+  [[nodiscard]] bool wants_audio() const { return state_ == State::kStreaming; }
+  // Codec à 16 kHz voulu (un run est ouvert).
+  [[nodiscard]] bool wants_wide() const {
+    return state_ == State::kStarting || state_ == State::kStreaming ||
+           state_ == State::kAwaiting;
+  }
+  [[nodiscard]] Fb feedback() const { return fb_; }
+  [[nodiscard]] const char *fb_text() const { return fb_text_; }
+  [[nodiscard]] uint32_t fb_seq() const { return fb_seq_; }
+
+private:
+  void set_fb(Fb fb, const char *text);
+  void to_idle(int64_t retry_at);
+
+  State state_ = State::kOff;
+  bool free_ = false;
+  int64_t free_since_ = 0;
+  int64_t retry_at_ = 0;
+  int64_t start_deadline_ = 0;
+  Fb fb_ = Fb::kHidden;
+  char fb_text_[192] = {};
+  uint32_t fb_seq_ = 0;
+  bool fb_hide_armed_ = false;
+  int64_t fb_hide_at_ = 0;
+};
+
+} // namespace voice_logic

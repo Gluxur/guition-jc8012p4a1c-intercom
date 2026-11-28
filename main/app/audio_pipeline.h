@@ -25,4 +25,8 @@ void submit_alaw(const uint8_t *alaw, size_t count);
 // streaming : sans ça la sonnerie n'est audible qu'au premier paquet WebRTC.
 void wake();
 
+// Rien ne joue : pas de sonnerie, pas de flux distant, purge DMA terminée.
+// L'assistant vocal ne reprend le codec à 16 kHz que dans cet état.
+[[nodiscard]] bool idle();
+
 } // namespace audio_pipeline

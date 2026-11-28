@@ -133,6 +133,10 @@ void send_task(void *arg) {
   // Une seule tentative par session : un échec (SRAM interne) rejoué à chaque
   // trame noierait le journal et ne réussirait pas mieux.
   bool echo_tried = false;
+  // L'assistant vocal a pu laisser le codec à 16 kHz : le G.711 et l'AEC sont
+  // calibrés pour 8 kHz. Sa propre veille (mic_session::active()) l'empêche
+  // de le reprendre tant que la session vit.
+  bsp::Bsp::instance().set_sample_rate(8000);
 
   while (s_active.load(std::memory_order_relaxed)) {
     // Armé au décroché seulement : pendant la sonnerie côté rue la capture est

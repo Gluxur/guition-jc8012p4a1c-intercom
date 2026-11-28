@@ -87,6 +87,7 @@ add_executable(tests
   test_esphome_frame.cpp
   test_esphome_pb.cpp
   test_esphome_voice_pb.cpp
+  test_voice_assist_logic.cpp
   test_noise_nnpsk0.cpp
   test_gate_logic.cpp
   test_ha_entity_id.cpp
@@ -111,6 +112,7 @@ add_executable(tests
   "${APP_DIR}/net/esphome_frame.cpp"
   "${APP_DIR}/net/esphome_pb.cpp"
   "${APP_DIR}/net/esphome_voice_pb.cpp"
+  "${APP_DIR}/app/voice_assist_logic.cpp"
   "${APP_DIR}/net/file_path.cpp"
   "${APP_DIR}/net/noise_nnpsk0.cpp"
   "${APP_DIR}/net/gcal_parse.cpp"

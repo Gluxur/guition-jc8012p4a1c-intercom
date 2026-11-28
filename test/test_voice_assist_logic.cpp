@@ -1,0 +1,259 @@
+// Run state machine of the voice assistant. Behaviour mirrors esphome's
+// voice_assistant.cpp (continuous mode with the wake word in Home
+// Assistant): restart after RUN_END, benign wake-word "errors" ignored,
+// wake-provider-missing stops retries. Times are explicit microseconds.
+
+#include <gtest/gtest.h>
+
+#include <cstring>
+
+#include "app/voice_assist_logic.h"
+#include "net/esphome_voice_pb.h"
+
+namespace {
+
+using esphome_voice::Event;
+using esphome_voice::EventMsg;
+using voice_logic::Action;
+using voice_logic::Fb;
+using voice_logic::Machine;
+using voice_logic::State;
+
+constexpr int64_t kSec = 1000000;
+
+EventMsg ev(Event type, const char *text = "", const char *code = "",
+            const char *message = "") {
+  EventMsg e{};
+  e.type = static_cast<uint32_t>(type);
+  strncpy(e.text, text, sizeof e.text - 1);
+  strncpy(e.code, code, sizeof e.code - 1);
+  strncpy(e.message, message, sizeof e.message - 1);
+  return e;
+}
+
+// Free and enabled since t=0, past the hold: a start is requested at 1 s.
+Machine started(int64_t *now) {
+  Machine m;
+  EXPECT_EQ(m.tick(true, true, true, 0), Action::kNone);
+  *now = voice_logic::kFreeHoldUs;
+  EXPECT_EQ(m.tick(true, true, true, *now), Action::kStart);
+  return m;
+}
+
+Machine streaming(int64_t *now) {
+  Machine m = started(now);
+  m.on_response(true, *now);
+  EXPECT_EQ(m.state(), State::kStreaming);
+  return m;
+}
+
+TEST(VoiceLogic, StartsAfterFreeHold) {
+  Machine m;
+  EXPECT_EQ(m.tick(true, true, true, 0), Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, voice_logic::kFreeHoldUs - 1),
+            Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, voice_logic::kFreeHoldUs),
+            Action::kStart);
+  EXPECT_EQ(m.state(), State::kStarting);
+  EXPECT_TRUE(m.wants_wide());
+  EXPECT_FALSE(m.wants_audio());
+}
+
+TEST(VoiceLogic, BusyResetsTheHold) {
+  Machine m;
+  m.tick(true, true, true, 0);
+  m.tick(true, true, false, kSec / 2); // ring: hold restarts when free again
+  EXPECT_EQ(m.tick(true, true, true, kSec), Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, 2 * kSec - 1), Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, 2 * kSec), Action::kStart);
+}
+
+TEST(VoiceLogic, NoStartWhenDisabledOrUnsubscribed) {
+  Machine m;
+  for (int64_t t = 0; t <= 3 * kSec; t += kSec / 4) {
+    EXPECT_EQ(m.tick(false, true, true, t), Action::kNone);
+  }
+  EXPECT_EQ(m.state(), State::kOff);
+  Machine n;
+  for (int64_t t = 0; t <= 3 * kSec; t += kSec / 4) {
+    EXPECT_EQ(n.tick(true, false, true, t), Action::kNone);
+  }
+  EXPECT_FALSE(n.wants_wide());
+}
+
+TEST(VoiceLogic, ResponseOkStreams) {
+  int64_t now = 0;
+  Machine m = started(&now);
+  m.on_response(true, now);
+  EXPECT_EQ(m.state(), State::kStreaming);
+  EXPECT_TRUE(m.wants_audio());
+}
+
+TEST(VoiceLogic, StartErrorBacksOff) {
+  int64_t now = 0;
+  Machine m = started(&now);
+  m.on_response(false, now);
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_EQ(m.tick(true, true, true, now + voice_logic::kRetryUs - 1),
+            Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, now + voice_logic::kRetryUs),
+            Action::kStart);
+}
+
+TEST(VoiceLogic, StartTimeoutBacksOff) {
+  int64_t now = 0;
+  Machine m = started(&now);
+  const int64_t t_out = now + voice_logic::kStartTimeoutUs;
+  EXPECT_EQ(m.tick(true, true, true, t_out - 1), Action::kNone);
+  EXPECT_EQ(m.state(), State::kStarting);
+  EXPECT_EQ(m.tick(true, true, true, t_out), Action::kStop);
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_EQ(m.tick(true, true, true, t_out + voice_logic::kRetryUs - 1),
+            Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, t_out + voice_logic::kRetryUs),
+            Action::kStart);
+}
+
+TEST(VoiceLogic, RunEndRestarts) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kRunEnd), now + kSec);
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_EQ(m.tick(true, true, true, now + kSec), Action::kStart);
+}
+
+TEST(VoiceLogic, SttEndStopsAudio) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kSttEnd, "ferme les volets"), now);
+  EXPECT_EQ(m.state(), State::kAwaiting);
+  EXPECT_FALSE(m.wants_audio());
+  EXPECT_TRUE(m.wants_wide());
+}
+
+TEST(VoiceLogic, BenignErrorIgnored) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kError, "", "wake-word-timeout"), now);
+  m.on_event(ev(Event::kError, "", "no_wake_word"), now);
+  m.on_event(ev(Event::kError, "", "wake_word_detection_aborted"), now);
+  EXPECT_EQ(m.state(), State::kStreaming);
+  EXPECT_EQ(m.feedback(), Fb::kHidden);
+}
+
+TEST(VoiceLogic, FatalWakeErrorHalts) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kError, "", "wake-provider-missing"), now);
+  EXPECT_EQ(m.state(), State::kHalted);
+  for (int64_t t = now; t < now + 60 * kSec; t += kSec) {
+    EXPECT_NE(m.tick(true, true, true, t), Action::kStart);
+  }
+  EXPECT_FALSE(m.wants_wide());
+  // Toggling the setting clears it.
+  m.tick(false, true, true, now + 61 * kSec);
+  m.tick(true, true, true, now + 62 * kSec);
+  EXPECT_EQ(m.tick(true, true, true, now + 63 * kSec), Action::kStart);
+}
+
+TEST(VoiceLogic, EngineMissingAlsoHalts) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kError, "", "wake-engine-missing"), now);
+  EXPECT_EQ(m.state(), State::kHalted);
+}
+
+TEST(VoiceLogic, OtherErrorRetriesSooner) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kError, "", "stt-stream-failed", "boom"), now);
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_EQ(m.feedback(), Fb::kError);
+  EXPECT_STREQ(m.fb_text(), "boom");
+  EXPECT_EQ(m.tick(true, true, true, now + voice_logic::kErrorRetryUs - 1),
+            Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, now + voice_logic::kErrorRetryUs),
+            Action::kStart);
+}
+
+TEST(VoiceLogic, UnsubscribeResets) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kError, "", "wake-provider-missing"), now);
+  m.on_unsubscribed();
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_FALSE(m.wants_wide());
+  // Back after a fresh subscription and the hold.
+  EXPECT_EQ(m.tick(true, true, true, now + kSec), Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, now + 2 * kSec), Action::kStart);
+}
+
+TEST(VoiceLogic, BusyStopsRun) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  EXPECT_EQ(m.tick(true, true, false, now + kSec), Action::kStop);
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_FALSE(m.wants_wide());
+  EXPECT_EQ(m.tick(true, true, false, now + 2 * kSec), Action::kNone);
+}
+
+TEST(VoiceLogic, DisableStopsRun) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  EXPECT_EQ(m.tick(false, true, true, now + kSec), Action::kStop);
+  EXPECT_EQ(m.state(), State::kOff);
+}
+
+TEST(VoiceLogic, LateResponseAfterStopIgnored) {
+  int64_t now = 0;
+  Machine m = started(&now);
+  m.tick(true, true, false, now + kSec); // busy: run dropped
+  m.on_response(true, now + kSec);
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_FALSE(m.wants_audio());
+}
+
+TEST(VoiceLogic, FeedbackSequence) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  EXPECT_EQ(m.feedback(), Fb::kHidden);
+  uint32_t seq = m.fb_seq();
+  m.on_event(ev(Event::kWakeWordEnd), now);
+  EXPECT_EQ(m.feedback(), Fb::kListening);
+  EXPECT_NE(m.fb_seq(), seq);
+  seq = m.fb_seq();
+  m.on_event(ev(Event::kSttEnd, "je vais me coucher"), now);
+  EXPECT_EQ(m.feedback(), Fb::kHeard);
+  EXPECT_STREQ(m.fb_text(), "je vais me coucher");
+  EXPECT_NE(m.fb_seq(), seq);
+  m.on_event(ev(Event::kIntentEnd), now);
+  EXPECT_EQ(m.feedback(), Fb::kDone);
+  EXPECT_STREQ(m.fb_text(), "");
+  m.on_event(ev(Event::kTtsStart, "Bonne nuit"), now);
+  EXPECT_EQ(m.feedback(), Fb::kDone);
+  EXPECT_STREQ(m.fb_text(), "Bonne nuit");
+}
+
+TEST(VoiceLogic, FeedbackHides) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kWakeWordEnd), now);
+  m.on_event(ev(Event::kSttEnd, "allume"), now);
+  m.on_event(ev(Event::kRunEnd), now);
+  m.tick(true, true, true, now + voice_logic::kFbHideUs - 1);
+  EXPECT_NE(m.feedback(), Fb::kHidden);
+  m.tick(true, true, true, now + voice_logic::kFbHideUs);
+  EXPECT_EQ(m.feedback(), Fb::kHidden);
+}
+
+TEST(VoiceLogic, ListeningWithoutSttHides) {
+  // Wake word, then HA ends the run without any STT text (silence).
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kWakeWordEnd), now);
+  m.on_event(ev(Event::kRunEnd), now);
+  m.tick(true, true, true, now + voice_logic::kFbHideUs);
+  EXPECT_EQ(m.feedback(), Fb::kHidden);
+}
+
+} // namespace

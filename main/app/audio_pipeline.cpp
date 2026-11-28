@@ -11,6 +11,7 @@
 #include "media/half_duplex.h"
 #include "media/ringtone.h"
 
+#include <atomic>
 #include <cstring>
 
 namespace audio_pipeline {
@@ -55,12 +56,21 @@ QueueHandle_t s_free_q = nullptr; // indexes de slots libres
 uint32_t s_dropped = 0;
 int16_t s_silence[kSilenceSamples];
 StreamingProbe s_is_streaming = nullptr;
+// Lu par l'assistant vocal (autre tâche) : il ne reprend le 16 kHz que si
+// rien ne joue ici, purge de fin de sonnerie comprise.
+std::atomic<bool> s_idle{true};
+
+// Le codec peut être à 16 kHz (assistant vocal) : toute trame jouée ici est
+// du 8 kHz (sonnerie, G.711). No-op, sous mutex, s'il y est déjà ; sinon c'est
+// la bascule elle-même, sur le chemin de la sonnerie (budget < 50 ms).
+void ensure_narrow() { bsp::Bsp::instance().set_sample_rate(8000); }
 
 bool streaming() { return s_is_streaming != nullptr && s_is_streaming(); }
 
 // Fabrique et joue une frame de sonnerie seule (silence + mix). À n'appeler que
 // depuis aud_render : mix_into() n'a pas de verrou sur son curseur.
 void play_ring_frame() {
+  ensure_narrow();
   memset(s_silence, 0, sizeof(s_silence));
   ringtone::mix_into(s_silence, kSilenceSamples);
   bsp::Bsp::instance().play_pcm(s_silence, kSilenceSamples);
@@ -105,6 +115,7 @@ void render_task(void *arg) {
     }
     was_ringing = ringing;
     was_streaming = is_streaming;
+    s_idle.store(!ringing && !is_streaming && flush_frames == 0);
 
     int idx;
     // Poll court tant que la sonnerie sonne ou qu'il reste du silence à purger
@@ -120,6 +131,7 @@ void render_task(void *arg) {
         // l'absence d'audio distant (premiers paquets pas encore arrivés).
         play_ring_frame();
       } else if (flush_frames > 0) {
+        ensure_narrow();
         memset(s_silence, 0, sizeof(s_silence));
         bsp::Bsp::instance().play_pcm(s_silence, kSilenceSamples);
         flush_frames--;
@@ -153,6 +165,7 @@ void render_task(void *arg) {
       half_duplex::note_far(
           s_slots[idx], s_slot_len[idx],
           static_cast<uint32_t>(esp_timer_get_time() / 1000));
+      ensure_narrow();
       esp_err_t err =
           bsp::Bsp::instance().play_pcm(s_slots[idx], s_slot_len[idx]);
       flush_frames = 0; // audio réel réécrit le DMA : purge inutile
@@ -168,6 +181,8 @@ void render_task(void *arg) {
 }
 
 } // namespace
+
+bool idle() { return s_idle.load(); }
 
 bool init(StreamingProbe is_streaming) {
   s_is_streaming = is_streaming;
