@@ -255,7 +255,9 @@ during a ring, a call, a camera view or an OTA.
      wake word section.
    - **Speech-to-text**: Speech-to-Phrase for a fixed set of commands (fast,
      French), Whisper for free sentences.
-   - Text-to-speech can stay empty: the tablet does not play answers.
+   - Text-to-speech is optional: the tablet plays no sound, but with a TTS
+     engine (Piper, French voice) it shows HA's answer text; without one it
+     only shows "C'est fait".
 4. Commands:
    - "ferme les volets à l'étage": built-in intent; "étage" must exist as a
      **floor** (or area) in HA, with the covers assigned to it.
