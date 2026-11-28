@@ -351,6 +351,26 @@ public:
   esp_err_t set_mic_reference(bool on);
 
   /**
+   * Fréquence du codec (TX + RX, horloge I2S commune) : 8000 (défaut du boot,
+   * tout le chemin d'appel, la sonnerie, l'AEC) ou 16000 (assistant vocal :
+   * Home Assistant n'accepte que du 16 kHz, et du 8 kHz suréchantillonné
+   * n'a plus rien au-dessus de 4 kHz).
+   *
+   * Sûr depuis n'importe quelle tâche : un mutex sérialise les bascules, et
+   * i2s_channel_disable attend la fin d'une lecture/écriture en cours (au pire
+   * une trame). `veto`, s'il est fourni, est réévalué SOUS ce mutex : la
+   * bascule est refusée (ESP_ERR_INVALID_STATE) s'il rend true — c'est ce qui
+   * empêche l'assistant de reprendre le 16 kHz entre le moment où il a vu la
+   * voie libre et celui où une sonnerie démarre. No-op si déjà à `hz`.
+   * Refusé pendant la capture stéréo (AEC) : elle n'existe qu'en appel, à 8 kHz.
+   */
+  esp_err_t set_sample_rate(uint32_t hz, bool (*veto)() = nullptr);
+
+  [[nodiscard]] uint32_t sample_rate() const {
+    return sample_rate_.load(std::memory_order_relaxed);
+  }
+
+  /**
    * Comme read_pcm, mais rend aussi la référence (ce que joue le HP) dans
    * `ref`. Exige set_mic_reference(true), sinon ESP_ERR_INVALID_STATE.
    */
@@ -591,6 +611,11 @@ private:
   i2s_chan_handle_t audio_rx_chan_ = nullptr;
   esp_codec_dev_handle_t audio_codec_ = nullptr;
   esp_codec_dev_handle_t audio_input_codec_ = nullptr;
+  /* Interface ES8311 brute : set_fs() pour changer de fréquence sans
+   * fermer/rouvrir les esp_codec_dev (la fermeture coupe le codec et le PA). */
+  const audio_codec_if_t *audio_codec_if_ = nullptr;
+  SemaphoreHandle_t audio_rate_mux_ = nullptr;
+  std::atomic<uint32_t> sample_rate_{8000};
   /* Capture stéréo (micro + référence DAC) active : lu et écrit par la seule
    * tâche lectrice du micro, d'où l'absence d'atomique. */
   bool mic_ref_ = false;

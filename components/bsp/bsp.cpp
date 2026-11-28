@@ -1028,6 +1028,9 @@ esp_err_t Bsp::init_audio() {
   es8311_cfg.hw_gain.codec_dac_voltage = 3.3;
   const audio_codec_if_t *codec_if = es8311_codec_new(&es8311_cfg);
   ESP_RETURN_ON_FALSE(codec_if, ESP_FAIL, TAG, "es8311 codec if");
+  audio_codec_if_ = codec_if;
+  audio_rate_mux_ = xSemaphoreCreateMutex();
+  ESP_RETURN_ON_FALSE(audio_rate_mux_, ESP_ERR_NO_MEM, TAG, "audio rate mutex");
 
   esp_codec_dev_cfg_t dev_cfg = {};
   dev_cfg.dev_type = ESP_CODEC_DEV_TYPE_OUT;
@@ -1184,6 +1187,66 @@ esp_err_t Bsp::set_mic_reference(bool on) {
   // jusqu'au redémarrage.
   const esp_err_t en = i2s_channel_enable(audio_rx_chan_);
   return err != ESP_OK ? err : en;
+}
+
+esp_err_t Bsp::set_sample_rate(uint32_t hz, bool (*veto)()) {
+  if (hz != 8000 && hz != 16000) {
+    return ESP_ERR_INVALID_ARG;
+  }
+  if (audio_rate_mux_ == nullptr || audio_codec_if_ == nullptr ||
+      audio_tx_chan_ == nullptr || audio_rx_chan_ == nullptr) {
+    return ESP_ERR_INVALID_STATE;
+  }
+  if (xSemaphoreTake(audio_rate_mux_, portMAX_DELAY) != pdTRUE) {
+    return ESP_ERR_TIMEOUT;
+  }
+  esp_err_t err = ESP_OK;
+  if (veto != nullptr && veto()) {
+    err = ESP_ERR_INVALID_STATE;
+  } else if (sample_rate_.load(std::memory_order_relaxed) != hz) {
+    if (mic_ref_) {
+      err = ESP_ERR_INVALID_STATE;
+    } else {
+      const int64_t t0 = esp_timer_get_time();
+      // DAC muet pendant que BCLK/MCLK changent : sans horloge stable le
+      // DAC sortirait un claquement dans le HP.
+      esp_codec_dev_set_out_mute(audio_codec_, true);
+      // Les deux canaux partagent BCLK/WS (full duplex) : on les coupe et on
+      // les reconfigure ensemble. Mêmes slots qu'à l'init, seule l'horloge
+      // change (MCLK = 256 x fs, table ES8311 couverte à 8 et 16 kHz).
+      i2s_channel_disable(audio_tx_chan_);
+      i2s_channel_disable(audio_rx_chan_);
+      const i2s_std_clk_config_t clk = I2S_STD_CLK_DEFAULT_CONFIG(hz);
+      err = i2s_channel_reconfig_std_clock(audio_tx_chan_, &clk);
+      if (err == ESP_OK) {
+        err = i2s_channel_reconfig_std_clock(audio_rx_chan_, &clk);
+      }
+      if (err == ESP_OK && audio_codec_if_->set_fs != nullptr) {
+        esp_codec_dev_sample_info_t fs = {};
+        fs.bits_per_sample = 16;
+        fs.channel = 1;
+        fs.channel_mask = 0x01;
+        fs.sample_rate = hz;
+        if (audio_codec_if_->set_fs(audio_codec_if_, &fs) != 0) {
+          err = ESP_FAIL;
+        }
+      }
+      // Réactivés quoi qu'il arrive : un canal laissé coupé rendrait le micro
+      // ou le HP muets jusqu'au redémarrage.
+      i2s_channel_enable(audio_tx_chan_);
+      i2s_channel_enable(audio_rx_chan_);
+      esp_codec_dev_set_out_mute(audio_codec_, false);
+      if (err == ESP_OK) {
+        sample_rate_.store(hz, std::memory_order_relaxed);
+      }
+      // Pas un chemin chaud (quelques bascules par appel) : la durée est la
+      // mesure du budget sonnerie (< 50 ms).
+      ESP_LOGI(TAG, "codec %lu Hz en %lld us (%s)", (unsigned long)hz,
+               (long long)(esp_timer_get_time() - t0), esp_err_to_name(err));
+    }
+  }
+  xSemaphoreGive(audio_rate_mux_);
+  return err;
 }
 
 esp_err_t Bsp::read_pcm_ref(int16_t *mic, int16_t *ref, size_t samples) {
