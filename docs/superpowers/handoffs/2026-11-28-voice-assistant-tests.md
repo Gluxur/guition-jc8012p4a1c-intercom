@@ -8,6 +8,19 @@ Références : design `docs/superpowers/specs/2026-11-28-voice-assistant-design.
 plan `docs/superpowers/plans/2026-11-28-voice-assistant.md`, config HA
 `docs/server-setup.md` § « Voice assistant ("Hé Maison") ».
 
+## 0. Écran figé (v3.0.0-beta.2)
+
+Les gels des 27-28/11 venaient de la barre d'état (bandes 753x43 / 754x43,
+erratum PPA DIG-734). La beta.2 les découpe en colonnes et redémarre la carte
+si le moteur PPA se bloque quand même.
+
+- [ ] Plus de `bande WxH sans découpe PPA sûre` au boot.
+- [ ] Si `PPA SRM sans fin de transaction (#n, bande WxH)` apparaît : noter
+      WxH, puis `net_wdt: redémarrage : moteur PPA bloqué` doit suivre (≤ 5 s,
+      ou après l'appel en cours).
+- [ ] Journal SD du jour reste à quelques centaines de Ko. Supprimer les
+      journaux du 27 et du 28 (430 Mo) ; éteindre le serveur de fichiers.
+
 ## 1. Bascule du codec (bloquant : à faire en premier)
 
 Le seul risque matériel. Tout le reste suppose qu'elle marche.
