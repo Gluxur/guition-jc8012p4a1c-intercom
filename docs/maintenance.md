@@ -168,7 +168,9 @@ remounts the card and reloads the ringtone.
 
 ## Connectivity watchdog
 
-Reboots after 5 min without Wi-Fi or 30 min without Home Assistant connected
+Reboots when the PPA engine is stuck (frozen screen, see
+[hardware-notes.md](hardware-notes.md)), after 5 min without Wi-Fi, or after
+30 min without Home Assistant connected
 to the API (that second rule only applies once HA has adopted the board and
 provisioned its key). Frozen during a call, an OTA, USB mode, and while the board has no
 SSID or host configured.

@@ -14,11 +14,14 @@
 
 #include <gtest/gtest.h>
 
+#include <utility>
+
 #include "ppa_srm_quirk.h"
 
 using bsp::ppa_quirk::kMaxSplitParts;
 using bsp::ppa_quirk::rot270_band_stalls;
 using bsp::ppa_quirk::rot270_split;
+using bsp::ppa_quirk::rot270_split_cols;
 
 namespace {
 
@@ -38,6 +41,13 @@ struct Split {
 Split split_of(std::uint32_t w, std::uint32_t h) {
   Split s;
   s.parts = rot270_split(w, h, s.heights, kMaxSplitParts);
+  return s;
+}
+
+// Même structure, `heights` contenant ici des largeurs.
+Split cols_of(std::uint32_t w, std::uint32_t h) {
+  Split s;
+  s.parts = rot270_split_cols(w, h, s.heights, kMaxSplitParts);
   return s;
 }
 
@@ -153,5 +163,81 @@ TEST(PpaSrmQuirk, RealWidgetWidthsAreAlwaysSplittable) {
       }
     }
     EXPECT_LT(dangerous, 16u) << "largeur " << w;
+  }
+}
+
+// Les bandes observées sur cible avant les gels du 26-28/11 (log « bande WxH
+// sans découpe PPA sûre », puis « PPA SRM sans fin de transaction » à hh:mm:01,
+// au redessin de l'heure). 754x43 :
+//   sortie réelle : 43 large x 754 haut -> (43%64)=43 x (754%16)=2 = 86 < 96
+//                   -> contournement NÉCESSAIRE
+//   calcul driver : 754 large x 43 haut -> (754%64)=50 x (43%16)=11 = 550
+//                   -> NON appliqué => bloque.
+// En hauteur, une part h1 <= 43 garde 43 de large en sortie : 43 x rest(w,16)
+// reste 86 ; seule issue, que le driver contourne lui-même, 50 x (h1%16) < 96,
+// soit h1 dans {1, 17, 33} — impossible de faire 43 en 8 parts au plus.
+// 753x43 : 43 x 1 = 43 < 96, driver 49 x 11 = 539 ; mêmes parts {1, 17, 33}.
+// 306x44 : 44 x 2 = 88 < 96, driver 50 x 12 = 600 ; parts {1, 17, 33}.
+TEST(PpaSrmQuirk, ObservedClockBandsStallWithoutRowSplit) {
+  for (auto [w, h] : {std::pair{754u, 43u}, {753u, 43u}, {306u, 44u}}) {
+    EXPECT_TRUE(rot270_band_stalls(w, h)) << w << "x" << h;
+    EXPECT_EQ(split_of(w, h).parts, 0u) << w << "x" << h;
+  }
+}
+
+// En largeur, une part w1 garde h de large en sortie et fait w1 de haut :
+// 754x43 -> 377 + 377 : 43 x (377%16)=9 = 387 >= 96, sûres toutes deux.
+// 753x43 -> 376 + 377 : 43 x 8 = 344 et 43 x 9 = 387.
+// 306x44 -> 153 + 153 : 44 x 9 = 396.
+TEST(PpaSrmQuirk, ObservedClockBandsSplitIntoSafeColumns) {
+  const Split a = cols_of(754, 43);
+  ASSERT_EQ(a.parts, 2u);
+  EXPECT_EQ(a.heights[0], 377u);
+  EXPECT_EQ(a.heights[1], 377u);
+  const Split b = cols_of(753, 43);
+  ASSERT_EQ(b.parts, 2u);
+  EXPECT_EQ(b.heights[0], 376u);
+  EXPECT_EQ(b.heights[1], 377u);
+  const Split c = cols_of(306, 44);
+  ASSERT_EQ(c.parts, 2u);
+  EXPECT_EQ(c.heights[0], 153u);
+  EXPECT_EQ(c.heights[1], 153u);
+}
+
+TEST(PpaSrmQuirk, SafeBandKeepsOneColumn) {
+  const Split s = cols_of(1280, 32);
+  ASSERT_EQ(s.parts, 1u);
+  EXPECT_EQ(s.heights[0], 1280u);
+}
+
+TEST(PpaSrmQuirk, ColumnSplitDegenerate) {
+  std::uint32_t widths[kMaxSplitParts];
+  EXPECT_EQ(rot270_split_cols(0, 43, widths, kMaxSplitParts), 0u);
+  EXPECT_EQ(rot270_split_cols(754, 0, widths, kMaxSplitParts), 0u);
+  EXPECT_EQ(rot270_split_cols(754, 43, widths, 0), 0u);
+  EXPECT_EQ(rot270_split_cols(754, 43, nullptr, kMaxSplitParts), 0u);
+}
+
+// Propriété : sur tout le domaine, une découpe en colonnes couvre exactement
+// la largeur et aucune de ses parts ne bloque ; et toute bande qui bloque a une
+// découpe, en lignes ou en colonnes — plus aucune n'est soumise « au risque ».
+TEST(PpaSrmQuirk, EveryStallingBandHasRowOrColumnSplit) {
+  for (uint32_t w = 1; w <= 1280; ++w) {
+    const uint32_t h_max = 81920u / (w * 2u);
+    for (uint32_t h = 1; h <= h_max; ++h) {
+      const Split c = cols_of(w, h);
+      if (c.parts != 0) {
+        ASSERT_EQ(c.total(), w) << "bande " << w << "x" << h;
+        for (uint32_t i = 0; i < c.parts; ++i) {
+          ASSERT_GT(c.heights[i], 0u) << "bande " << w << "x" << h;
+          ASSERT_FALSE(rot270_band_stalls(c.heights[i], h))
+              << "bande " << w << "x" << h << " colonne " << i;
+        }
+      }
+      if (rot270_band_stalls(w, h)) {
+        ASSERT_TRUE(split_of(w, h).parts != 0 || c.parts != 0)
+            << "bande " << w << "x" << h << " sans découpe";
+      }
+    }
   }
 }

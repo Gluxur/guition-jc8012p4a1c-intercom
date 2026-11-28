@@ -12,6 +12,10 @@
 // retry esp_wifi_connect ni la reconnexion de Home Assistant ne rattrapent
 // rend la carte inutile ET injoignable par OTA — seul un redémarrage la sort
 // de là.
+//
+// Même tâche, même gel pendant un appel : moteur PPA bloqué (2 transactions
+// sans fin, cf. bsp/ppa_srm_quirk.h). L'écran ne se repeint plus jamais ; le
+// seul remède est le redémarrage qu'on faisait à la main en débranchant.
 namespace net_wdt {
 
 // busy_probe : renvoie true tant qu'un redémarrage serait destructeur (flux

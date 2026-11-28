@@ -595,6 +595,11 @@ private:
    * attendre quoi que ce soit. On note la dette ici pour la solder à ce
    * moment-là. */
   bool ppa_lvgl_stale_ack_ = false;
+  /* Géométrie de la dernière bande soumise, pour nommer celle qui ne finit
+   * jamais dans le log de timeout (seul indice exploitable après coup). Même
+   * propriétaire que ppa_lvgl_pending_ : lvgl_task. */
+  uint32_t ppa_lvgl_band_w_ = 0;
+  uint32_t ppa_lvgl_band_h_ = 0;
   /* Idem pour le client vidéo. Deux clients PPA, mais UN SEUL moteur SRM
    * (ppa_core.c) donc un seul sémaphore de moteur, rendu uniquement par l'ISR
    * de fin de transaction : une transaction perdue par le flush LVGL laissait

@@ -418,46 +418,68 @@ void Bsp::handle_flush(lv_display_t *disp, const lv_area_t *area,
      * compris) qui meurt jusqu'au redémarrage. On découpe donc la bande en
      * sous-bandes que le driver traite correctement. Détail et tests :
      * components/bsp/ppa_srm_quirk.h, test/test_ppa_srm_quirk.cpp. */
-    uint32_t heights[ppa_quirk::kMaxSplitParts];
-    heights[0] = h;
+    uint32_t lens[ppa_quirk::kMaxSplitParts];
+    lens[0] = h;
     uint32_t parts = 1;
+    bool by_cols = false;
     if (fb != nullptr) {
-      parts = ppa_quirk::rot270_split(w, h, heights, ppa_quirk::kMaxSplitParts);
+      parts = ppa_quirk::rot270_split(w, h, lens, ppa_quirk::kMaxSplitParts);
       if (parts == 0) {
-        /* Aucune découpe en hauteur ne convient (bandes très étroites). On
-         * soumet quand même : une bande risquée vaut mieux qu'une bande jamais
-         * peinte, et le log ci-dessous nomme la géométrie si elle bloque. */
+        /* Aucune découpe en hauteur (bandes larges et basses : 753x43 et
+         * 754x43, la barre d'état au changement de minute, ont gelé l'écran les
+         * 27 et 28/11) : découpe en colonnes. */
+        parts = ppa_quirk::rot270_split_cols(w, h, lens,
+                                             ppa_quirk::kMaxSplitParts);
+        by_cols = parts != 0;
+      }
+      if (parts == 0) {
+        /* Ni l'une ni l'autre (aucun cas connu dans le domaine des bandes, cf.
+         * test EveryStallingBandHasRowOrColumnSplit). On soumet quand même :
+         * une bande risquée vaut mieux qu'une bande jamais peinte, et le log
+         * nomme la géométrie si elle bloque. */
         static bool s_warned = false;
         if (!s_warned) {
           s_warned = true;
           ESP_LOGW(TAG, "bande %lux%lu sans découpe PPA sûre", (unsigned long)w,
                    (unsigned long)h);
         }
-        heights[0] = h;
+        lens[0] = h;
         parts = 1;
       }
     }
 
     esp_err_t ppa_err = ESP_OK;
-    uint32_t row = 0;
+    uint32_t pos = 0;
     for (uint32_t i = 0; i < parts && ppa_err == ESP_OK; ++i) {
+      uint32_t part_w = w;
+      uint32_t part_h = h;
       if (parts > 1) {
-        /* L'image d'entrée reste la bande complète (in.pic_w/pic_h) : seuls le
-         * bloc lu et sa destination bougent. La destination passe par
-         * lv_display_rotate_area comme la bande entière — en 270° une découpe
-         * en lignes devient une découpe en colonnes physiques. */
+        /* L'image d'entrée reste la bande complète (in.pic_w/pic_h, donc le pas
+         * de ligne) : seuls le bloc lu et sa destination bougent. La
+         * destination passe par lv_display_rotate_area comme la bande entière
+         * — en 270° une découpe en lignes devient une découpe en colonnes
+         * physiques, et inversement. */
         lv_area_t sub = *area;
-        sub.y1 = area->y1 + static_cast<int32_t>(row);
-        sub.y2 = sub.y1 + static_cast<int32_t>(heights[i]) - 1;
+        if (by_cols) {
+          part_w = lens[i];
+          sub.x1 = area->x1 + static_cast<int32_t>(pos);
+          sub.x2 = sub.x1 + static_cast<int32_t>(part_w) - 1;
+          srm.in.block_w = part_w;
+          srm.in.block_offset_x = pos;
+        } else {
+          part_h = lens[i];
+          sub.y1 = area->y1 + static_cast<int32_t>(pos);
+          sub.y2 = sub.y1 + static_cast<int32_t>(part_h) - 1;
+          srm.in.block_h = part_h;
+          srm.in.block_offset_y = pos;
+        }
         lv_area_t phy_sub = sub;
         lv_display_rotate_area(disp, &phy_sub);
-        srm.in.block_h = heights[i];
-        srm.in.block_offset_y = row;
         srm.out.block_offset_x = static_cast<uint32_t>(phy_sub.x1);
         srm.out.block_offset_y = static_cast<uint32_t>(phy_sub.y1);
       }
-      ppa_err = ppa_lvgl_run(srm, w, heights[i]);
-      row += heights[i];
+      ppa_err = ppa_lvgl_run(srm, part_w, part_h);
+      pos += lens[i];
     }
     if (ppa_err != ESP_OK) {
       /* Une seule ligne sur 100 : après une transaction perdue, le driver rend
@@ -710,6 +732,12 @@ esp_err_t Bsp::init_panel() {
   ppa_cfg.max_pending_trans_num = 2;
   ESP_RETURN_ON_ERROR(ppa_register_client(&ppa_cfg, &ppa_lvgl_), TAG,
                       "PPA LVGL client");
+  /* Moteur SRM bloqué, le driver logge « exceed maximum pending transactions »
+   * à CHAQUE bande refusée : 1,7 million de lignes en 2 jours (27-28/11), un
+   * journal SD de 285 Mo/jour, et le contrôleur SDMMC partagé avec le Wi-Fi
+   * finissait par couper Home Assistant. Le BSP compte et logge déjà ces
+   * échecs lui-même (1 sur 100), net_wdt redémarre la carte. */
+  esp_log_level_set("ppa_srm", ESP_LOG_NONE);
 
   /* PPA_TRANS_MODE_BLOCKING attend le sémaphore de transaction avec
    * portMAX_DELAY (ppa_core.c) : quand la transaction DMA2D ne signale jamais
@@ -1454,7 +1482,9 @@ esp_err_t Bsp::ppa_lvgl_wait_pending() {
    * qui n'est pas le sien. */
   ppa_lvgl_stale_ack_ = true;
   const uint32_t n = ppa_lvgl_timeouts_.fetch_add(1) + 1;
-  ESP_LOGE(TAG, "PPA SRM sans fin de transaction (#%lu)", (unsigned long)n);
+  ESP_LOGE(TAG, "PPA SRM sans fin de transaction (#%lu, bande %lux%lu)",
+           (unsigned long)n, (unsigned long)ppa_lvgl_band_w_,
+           (unsigned long)ppa_lvgl_band_h_);
   return ESP_ERR_TIMEOUT;
 }
 
@@ -1491,6 +1521,8 @@ esp_err_t Bsp::ppa_lvgl_run(ppa_srm_oper_config_t &srm, uint32_t w,
   ret = ppa_do_scale_rotate_mirror(ppa_lvgl_, &srm);
   if (ret == ESP_OK) {
     ppa_lvgl_pending_ = true;
+    ppa_lvgl_band_w_ = w;
+    ppa_lvgl_band_h_ = h;
   } else {
     ESP_LOGD(TAG, "soumission PPA refusée : bande %lux%lu", (unsigned long)w,
              (unsigned long)h);

@@ -41,7 +41,11 @@ the go2rtc stream.
 - **PPA erratum DIG-734**: IDF computes the FIFO workaround *before* rotation.
   A badly sized band (measured: 224×68) stalls the **shared** SRM engine, i.e.
   every PPA client, for the rest of the session. `bsp/ppa_srm_quirk.cpp`
-  splits bands to avoid it (host-tested).
+  splits bands to avoid it (host-tested): by rows, or by columns for wide and
+  short bands no row split saves (measured: 753×43 / 754×43, the status bar
+  redrawn on the minute, froze the screen on 27-28/11). If a transaction is
+  still lost, `net_wdt` reboots the board (after any call) and the timeout log
+  names the band.
 - **Two PPA clients** (`ppa_video_`, `ppa_lvgl_`), never shared between tasks.
 - PPA/DMA buffers: `heap_caps_aligned_alloc(64, …, MALLOC_CAP_SPIRAM)`. If
   corruption appears, suspect cache coherency (`esp_cache_msync()`).
