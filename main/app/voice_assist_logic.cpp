@@ -14,8 +14,7 @@ using esphome_voice::Event;
 // annulée) : esphome les ignore et attend RUN_END.
 bool benign(const char *code) {
   return strcmp(code, "wake-word-timeout") == 0 ||
-         strcmp(code, "wake_word_detection_aborted") == 0 ||
-         strcmp(code, "no_wake_word") == 0;
+         strcmp(code, "wake_word_detection_aborted") == 0;
 }
 
 // HA n'a pas de moteur de wake word configuré : relancer en boucle ne ferait
@@ -169,6 +168,16 @@ void Machine::on_event(const esphome_voice::EventMsg &ev, int64_t now_us) {
     break;
   case Event::kError:
     if (benign(ev.code)) {
+      break;
+    }
+    // Flux audio fermé côté HA avant toute détection : RUN_END suit, et une
+    // relance immédiate rebouclait (11 runs en une seconde, 28/11 22:45).
+    // Relance différée, sans retour à l'écran : rien d'anormal pour
+    // l'utilisateur.
+    if (strcmp(ev.code, "no_wake_word") == 0) {
+      if (wants_wide()) {
+        to_idle(now_us + backoff(kErrorRetryUs));
+      }
       break;
     }
     if (fatal(ev.code)) {

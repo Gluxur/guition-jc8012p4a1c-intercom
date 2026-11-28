@@ -135,7 +135,6 @@ TEST(VoiceLogic, BenignErrorIgnored) {
   int64_t now = 0;
   Machine m = streaming(&now);
   m.on_event(ev(Event::kError, "", "wake-word-timeout"), now);
-  m.on_event(ev(Event::kError, "", "no_wake_word"), now);
   m.on_event(ev(Event::kError, "", "wake_word_detection_aborted"), now);
   EXPECT_EQ(m.state(), State::kStreaming);
   EXPECT_EQ(m.feedback(), Fb::kHidden);
@@ -352,4 +351,23 @@ TEST(VoiceLevel, AccumulatesAcrossChunks) {
   l.add(quiet, 1);
   l.add(loud, 1);
   EXPECT_EQ(l.peak_dbfs(), -20);
+}
+
+// HA ends a run with no_wake_word when its audio stream closed before any
+// detection (measured 28/11 22:45: the run ended 30 ms after it started, the
+// board restarted at once, eleven times in one second). Retry after a delay,
+// silently: nothing went wrong from the user's point of view.
+TEST(VoiceLogic, NoWakeWordRetriesAfterDelayWithoutFeedback) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kError, "", "no_wake_word"), now);
+  m.on_event(ev(Event::kRunEnd), now);
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_EQ(m.feedback(), Fb::kHidden);
+  EXPECT_FALSE(m.wants_wide());
+  EXPECT_EQ(m.tick(true, true, true, now + 1), Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, now + voice_logic::kErrorRetryUs - 1),
+            Action::kNone);
+  EXPECT_EQ(m.tick(true, true, true, now + voice_logic::kErrorRetryUs),
+            Action::kStart);
 }

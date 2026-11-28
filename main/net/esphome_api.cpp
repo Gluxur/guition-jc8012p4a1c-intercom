@@ -52,6 +52,11 @@ constexpr size_t kRxMax = 32 * 1024;       // a month of calendar events fits
 constexpr size_t kTxCap = 4096;            // biggest message we send
 constexpr size_t kTxRoom = 16;             // header room before the payload
 constexpr int64_t kIdleCloseUs = 150LL * 1000 * 1000; // HA pings every ~20 s
+// ...but only while the board sends nothing: aioesphomeapi skips its keepalive
+// when traffic arrives. During voice streaming (32 KB/s to HA) it never pinged,
+// and the board closed HA as "idle" every 150 s, killing the run (28/11). So we
+// ping HA ourselves, like ESPHome does; its PingResponse refreshes last_rx_us.
+constexpr int64_t kPingAfterUs = 60LL * 1000 * 1000;
 constexpr int64_t kRefreshUs = 30LL * 1000 * 1000;
 constexpr int64_t kActionTimeoutUs = 20LL * 1000 * 1000;
 
@@ -133,6 +138,7 @@ struct Client {
   uint8_t log_level = 0; // LogLevel requested by the client
   bool closing = false; // close once the current batch is processed
   int64_t last_rx_us = 0;
+  bool ping_sent = false; // PingRequest sent since the last byte from HA
   char peer[16] = {};
 };
 
@@ -1431,6 +1437,7 @@ void read_client(Client &c) {
   }
   c.rx_len += (size_t)n;
   c.last_rx_us = esp_timer_get_time();
+  c.ping_sent = false;
   process_rx(c);
 }
 
@@ -1655,6 +1662,12 @@ void server_task(void *) {
     }
 
     for (Client &c : s_clients) {
+      if (c.fd >= 0 && c.hello && !c.closing && !c.ping_sent &&
+          now - c.last_rx_us > kPingAfterUs) {
+        esphome_pb::Writer w = writer();
+        send_written(c, kPingRequest, w);
+        c.ping_sent = true;
+      }
       if (c.fd >= 0 && now - c.last_rx_us > kIdleCloseUs) {
         ESP_LOGW(TAG, "%s: idle, closing", c.peer);
         c.closing = true;
