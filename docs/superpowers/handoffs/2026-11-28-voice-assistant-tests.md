@@ -94,10 +94,12 @@ HA en Docker (pas d'add-ons) : conteneurs `rhasspy/wyoming-openwakeword`
 | Reconnaissance vocale (STT) | Speech-to-Phrase (ou faster-whisper), langue Français |
 | Synthèse vocale (TTS) | Piper, voix française (ex. `fr_FR-siwis-medium`), ou aucune |
 
-Créer, puis ajouter le mot d'activation : dans l'assistant `Maison`, menu
-**⋮** en haut à droite → **Ajouter un mot d'activation en streaming**
-(*Add streaming wake word*) → moteur **openwakeword** → mot **ok_nabu** pour
-commencer. Enregistrer.
+Puis le mot d'activation, dans la FENÊTRE de l'assistant (clic sur son nom
+dans la liste) : menu **⋮** en haut à droite de la fenêtre → **Ajouter un mot
+d'activation en streaming** (*Add streaming wake word*). Une section *Moteur
+de mot d'activation en streaming* apparaît EN BAS : **openwakeword** → **ok
+nabu** → **Créer** / **Mettre à jour**. Le ⋮ n'existe que si openWakeWord est
+ajouté comme intégration Wyoming (§ 2.2, point 4).
 
 ### 2.4 Rattacher la tablette
 
