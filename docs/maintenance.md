@@ -129,7 +129,7 @@ protocol (port 3232) is not implemented.
 | Need | How |
 |---|---|
 | Live logs | ESPHome integration option "Subscribe to logs" (into the HA log), or `aioesphomeapi-logs <ip> --noise-psk <key>` from a PC — see [server-setup.md](server-setup.md#logs) |
-| Survive a crash | Switch **Journal carte SD** on → `/sdcard/log/<date>.txt`, one file per day, 14 days kept. Each boot writes a banner with the reset reason. |
+| Survive a crash | Switch **Journal carte SD** on → `/sdcard/log/<date>.txt`, one file per day, 14 days kept. Each boot writes a banner with the reset reason. After any reset except power-on, the ~3 KB of log written just before it (kept in LP memory) follow the banner as `last_words: > …` lines: that is where an unexplained `reset=SW` (e.g. esp_hosted restarting the board when the C6 stops answering) shows its cause. |
 | On the device | Micro/Debug page: live log tab, SD log viewer |
 | Over USB | `idf.py -p <PORT> monitor` on the USB-Serial-JTAG port |
 

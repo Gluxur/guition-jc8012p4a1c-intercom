@@ -94,6 +94,7 @@ add_executable(tests
   test_github_release.cpp
   test_bmp_header.cpp
   test_i18n.cpp
+  test_tail_ring.cpp
   # Sources applicatives réelles, compilées pour le host. En ajouter une ici
   # n'est légitime que si elle ne tire aucun header de driver ESP-IDF (stubs/
   # ne couvre que le log et le compteur µs, cf. les commentaires en tête).
@@ -118,6 +119,7 @@ add_executable(tests
   "${APP_DIR}/net/gcal_parse.cpp"
   "${APP_DIR}/net/github_release.cpp"
   "${APP_DIR}/sys/bmp_header.cpp"
+  "${APP_DIR}/sys/tail_ring.cpp"
   "${APP_DIR}/net/weather_parse.cpp"
   "${APP_DIR}/sys/i18n.cpp"
   "${APP_DIR}/sys/ota_image_check.cpp"

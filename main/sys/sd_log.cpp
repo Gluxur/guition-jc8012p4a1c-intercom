@@ -19,6 +19,7 @@
 #include "freertos/task.h"
 #include "sys/crumb.h"
 #include "sys/dbg_log.h"
+#include "sys/last_words.h"
 #include "sys/prefs.h"
 
 namespace sd_log {
@@ -65,6 +66,9 @@ int64_t s_start_us = 0;
 // un repli, comme dans dbg_log — surtout pas de modulo par octet, ce bloc
 // tourne interruptions coupées.
 void line_sink(const char *line, size_t len) {
+  // Avant le test d'activation : la cause d'un reset doit survivre même
+  // journal SD coupé ou ring absent.
+  last_words::capture(line, len);
   if (!s_ring || len == 0 || !s_enabled.load(std::memory_order_relaxed)) {
     return;
   }

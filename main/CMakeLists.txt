@@ -59,6 +59,8 @@ idf_component_register(
          "media/wav_parse.cpp"
          "sys/bmp_header.cpp"
          "sys/crumb.cpp"
+         "sys/last_words.cpp"
+         "sys/tail_ring.cpp"
          "sys/dbg_log.cpp"
          "sys/i18n.cpp"
          "sys/net_wdt.cpp"
