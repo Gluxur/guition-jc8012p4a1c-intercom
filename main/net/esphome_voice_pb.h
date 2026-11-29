@@ -69,8 +69,28 @@ bool decode_event(const uint8_t *p, size_t n, EventMsg *out);
 // transport comes from VoiceAssistantResponse.port (0 = API audio).
 [[nodiscard]] bool accepts(const Subscribe &s);
 
-// VoiceAssistantRequest (id 90).
-void encode_request(esphome_pb::Writer &w, bool start, uint32_t flags);
+// VoiceAssistantRequest.audio_settings (VoiceAssistantAudioSettings): what HA
+// applies to our stream before wake word / VAD / STT (speex in
+// assist_pipeline/audio_enhancer). Ranges enforced by HA's AudioSettings:
+// out of range raises and kills the run.
+struct AudioSettings {
+  uint32_t noise_suppression_level; // 0 = off .. 4 = max
+  uint32_t auto_gain_dbfs;          // 0 = off .. 31
+  float volume_multiplier;          // 1.0 = unchanged
+};
+
+// Pourquoi : un seul micro, posé loin de la bouche, dans une pièce avec télé —
+// en 2026-11, le VAD de HA n'a jamais vu de silence (9 s pour « allume
+// lumière tv ») et Speech-to-Phrase, qui annonce préférer réduction de bruit
+// et gain auto, n'a rien reconnu. Valeurs de l'exemple de la doc ESPHome
+// voice_assistant (2 / 31 dBFS). volume_multiplier écrit explicitement : son
+// défaut protobuf est 0.0, pas 1.0.
+inline constexpr AudioSettings kAudioSettings{2, 31, 1.0f};
+
+// VoiceAssistantRequest (id 90). `audio` nullptr = no audio_settings field
+// (stop requests).
+void encode_request(esphome_pb::Writer &w, bool start, uint32_t flags,
+                    const AudioSettings *audio);
 // VoiceAssistantAudio (id 106): `bytes` of s16le PCM, or end of stream.
 void encode_audio(esphome_pb::Writer &w, const void *pcm, size_t bytes,
                   bool end);

@@ -1,6 +1,8 @@
 // Voice assistant messages of the ESPHome native API. Expected bytes are
 // written by hand from the field numbers of esphome's api.proto (dev,
-// 2026-11-28): VoiceAssistantRequest {start=1, flags=3}, VoiceAssistantAudio
+// 2026-11-28): VoiceAssistantRequest {start=1, flags=3, audio_settings=4
+// {noise_suppression_level=1, auto_gain=2, volume_multiplier=3 (float)}},
+// VoiceAssistantAudio
 // {data=1, end=2}, SubscribeVoiceAssistantRequest {subscribe=1, flags=2},
 // VoiceAssistantResponse {port=1, error=2}, VoiceAssistantEventResponse
 // {event_type=1, data=2 {name=1, value=2}}. Tag byte = field << 3 | wire.
@@ -26,15 +28,47 @@ std::vector<uint8_t> bytes_of(const Writer &w) {
 TEST(EsphomeVoicePb, RequestStartWakeWord) {
   uint8_t buf[16];
   Writer w(buf, sizeof buf);
-  esphome_voice::encode_request(w, true, esphome_voice::kRequestUseWakeWord);
+  esphome_voice::encode_request(w, true, esphome_voice::kRequestUseWakeWord,
+                                nullptr);
   ASSERT_TRUE(w.ok());
   EXPECT_EQ(bytes_of(w), (std::vector<uint8_t>{0x08, 0x01, 0x18, 0x02}));
+}
+
+TEST(EsphomeVoicePb, RequestStartWithAudioSettings) {
+  uint8_t buf[32];
+  Writer w(buf, sizeof buf);
+  const esphome_voice::AudioSettings a{2, 31, 1.0f};
+  esphome_voice::encode_request(w, true, esphome_voice::kRequestUseWakeWord,
+                                &a);
+  ASSERT_TRUE(w.ok());
+  // 0x22 = field 4, LEN; 9 bytes: 08 02 | 10 1f | 1d + 1.0f little-endian.
+  EXPECT_EQ(bytes_of(w),
+            (std::vector<uint8_t>{0x08, 0x01, 0x18, 0x02, 0x22, 0x09, 0x08,
+                                  0x02, 0x10, 0x1f, 0x1d, 0x00, 0x00, 0x80,
+                                  0x3f}));
+}
+
+TEST(EsphomeVoicePb, RequestSettingsTooBigFailsWriter) {
+  uint8_t buf[8];
+  Writer w(buf, sizeof buf);
+  const esphome_voice::AudioSettings a{2, 31, 1.0f};
+  esphome_voice::encode_request(w, true, esphome_voice::kRequestUseWakeWord,
+                                &a);
+  EXPECT_FALSE(w.ok());
+}
+
+TEST(EsphomeVoicePb, DeployedAudioSettingsInHaRange) {
+  // HA AudioSettings.__post_init__ raises outside these ranges, which would
+  // kill every run.
+  EXPECT_LE(esphome_voice::kAudioSettings.noise_suppression_level, 4u);
+  EXPECT_LE(esphome_voice::kAudioSettings.auto_gain_dbfs, 31u);
+  EXPECT_GT(esphome_voice::kAudioSettings.volume_multiplier, 0.0f);
 }
 
 TEST(EsphomeVoicePb, RequestStop) {
   uint8_t buf[16];
   Writer w(buf, sizeof buf);
-  esphome_voice::encode_request(w, false, 0);
+  esphome_voice::encode_request(w, false, 0, nullptr);
   ASSERT_TRUE(w.ok());
   EXPECT_TRUE(bytes_of(w).empty());
 }

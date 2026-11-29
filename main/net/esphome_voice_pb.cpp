@@ -99,9 +99,20 @@ bool decode_event(const uint8_t *p, size_t n, EventMsg *out) {
   return r.ok();
 }
 
-void encode_request(esphome_pb::Writer &w, bool start, uint32_t flags) {
+void encode_request(esphome_pb::Writer &w, bool start, uint32_t flags,
+                    const AudioSettings *audio) {
   w.boolean(1, start);
   w.u32(3, flags);
+  if (audio != nullptr) {
+    uint8_t inner[16];
+    esphome_pb::Writer m(inner, sizeof inner);
+    m.u32(1, audio->noise_suppression_level);
+    m.u32(2, audio->auto_gain_dbfs);
+    m.f32(3, audio->volume_multiplier);
+    if (m.ok()) {
+      w.bytes(4, m.data(), m.size());
+    }
+  }
 }
 
 void encode_audio(esphome_pb::Writer &w, const void *pcm, size_t bytes,

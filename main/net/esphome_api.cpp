@@ -1037,12 +1037,13 @@ void drain_voice() {
   }
   if (cmd & kVoiceCmdStop) {
     esphome_pb::Writer w = writer();
-    esphome_voice::encode_request(w, false, 0);
+    esphome_voice::encode_request(w, false, 0, nullptr);
     send_written(*c, kVoiceAssistantRequest, w);
   }
   if (cmd & kVoiceCmdStart) {
     esphome_pb::Writer w = writer();
-    esphome_voice::encode_request(w, true, esphome_voice::kRequestUseWakeWord);
+    esphome_voice::encode_request(w, true, esphome_voice::kRequestUseWakeWord,
+                                  &esphome_voice::kAudioSettings);
     send_written(*c, kVoiceAssistantRequest, w);
   }
   // Bounded per pass, like the logs: 8 chunks = 256 ms of audio, more than a

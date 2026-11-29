@@ -254,7 +254,15 @@ during a ring, a call, a camera view or an OTA.
      custom model folder, restart the add-on, then select it in the pipeline's
      wake word section.
    - **Speech-to-text**: Speech-to-Phrase for a fixed set of commands (fast,
-     French), Whisper for free sentences.
+     French, cannot invent sentences), Whisper for free sentences. Small
+     Whisper models (`auto` on a CPU VM) hallucinate French sentences from
+     room noise ("Je vous remercie…"). Both download their model from
+     `huggingface.co`: HA's DNS must resolve it (an AdGuard upstream that
+     answers REFUSED leaves Speech-to-Phrase without its French model).
+   - The tablet asks HA for noise suppression level 2 and auto gain 31 dBFS
+     on every run (`esphome_voice::kAudioSettings`). It helps against steady
+     noise; TV dialogue still keeps the VAD open (seen: 9 s instead of 2 s),
+     so turn the TV down to give a command.
    - Text-to-speech is optional: the tablet plays no sound, but with a TTS
      engine (Piper, French voice) it shows HA's answer text; without one it
      only shows "C'est fait".
