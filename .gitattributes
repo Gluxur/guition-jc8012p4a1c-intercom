@@ -3,3 +3,5 @@
 *.wav binary
 *.jpg binary
 *.bin binary
+*.raw binary
+*.tflite binary

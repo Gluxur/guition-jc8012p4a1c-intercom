@@ -54,6 +54,19 @@ FetchContent_MakeAvailable(cjson)
 add_library(cjson_host STATIC "${cjson_SOURCE_DIR}/cJSON.c")
 target_include_directories(cjson_host PUBLIC "${cjson_SOURCE_DIR}")
 
+# --- Microfrontend de microWakeWord ------------------------------------------
+# Le composant géré (esp-micro-speech-features, Apache-2.0) est du C pur : ses
+# sources sont compilées telles quelles pour le host, comme cJSON, dans une
+# cible C séparée qui échappe au force-include C++ de `tests`. Il faut avoir
+# résolu les dépendances du projet ESP-IDF une fois (managed_components/).
+set(MSF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../managed_components/esphome__esp-micro-speech-features")
+file(GLOB MSF_SRCS "${MSF_DIR}/src/*.c")
+add_library(msf_host STATIC ${MSF_SRCS})
+target_include_directories(msf_host PUBLIC "${MSF_DIR}/include" PRIVATE "${MSF_DIR}/src")
+if(NOT MSVC)
+  target_link_libraries(msf_host PUBLIC m)
+endif()
+
 # --- mbedTLS / PSA Crypto ---------------------------------------------------
 # net/noise_nnpsk0.cpp (ESPHome API encryption) calls PSA Crypto. ESP-IDF 6.0
 # ships mbedTLS 4.0.0; the same release is fetched here, so the host test runs
@@ -95,6 +108,7 @@ add_executable(tests
   test_bmp_header.cpp
   test_i18n.cpp
   test_tail_ring.cpp
+  test_wake_word_frontend.cpp
   # Sources applicatives réelles, compilées pour le host. En ajouter une ici
   # n'est légitime que si elle ne tire aucun header de driver ESP-IDF (stubs/
   # ne couvre que le log et le compteur µs, cf. les commentaires en tête).
@@ -120,6 +134,7 @@ add_executable(tests
   "${APP_DIR}/net/github_release.cpp"
   "${APP_DIR}/sys/bmp_header.cpp"
   "${APP_DIR}/sys/tail_ring.cpp"
+  "${APP_DIR}/app/wake_word_frontend.cpp"
   "${APP_DIR}/net/weather_parse.cpp"
   "${APP_DIR}/sys/i18n.cpp"
   "${APP_DIR}/sys/ota_image_check.cpp"
@@ -138,7 +153,7 @@ target_include_directories(tests PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/stubs"   # remplace esp_log.h & co. sur host
 )
 
-target_link_libraries(tests PRIVATE GTest::gtest_main cjson_host tfpsacrypto)
+target_link_libraries(tests PRIVATE GTest::gtest_main cjson_host msf_host tfpsacrypto)
 
 # strlcpy (BSD, fournie par le newlib d'ESP-IDF) manque au host : cf. le
 # commentaire en tête de stubs/host_compat.h pour le pourquoi du force-include.
