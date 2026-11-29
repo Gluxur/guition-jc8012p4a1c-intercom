@@ -45,10 +45,12 @@ std::atomic<bool> s_check_enabled{false};
 // /releases?per_page=5 42,6 Ko (auteur, 4 assets et leurs uploaders par
 // release). En PSRAM, alloué le temps d'une vérification.
 constexpr size_t kApiBufBytes = 64 * 1024;
-// 3 et non 5 : ~26 Ko au lieu de 43, la marge absorbe des notes plus longues.
-// Suffit à retrouver une release installable derrière une pre-release publiée
-// sans son asset.
-constexpr int kBetaListLen = 3;
+// 5 (42,6 Ko mesurés) : GET /releases n'est pas trié par date de publication
+// (le 2026-11-29 la beta.10 y venait 5e, derrière la beta.6) ; parse_newest
+// prend la plus récente parmi celles reçues, encore faut-il la recevoir. Pas
+// plus : cJSON alloue chaque nœud en SRAM interne (petites allocations), que
+// le DTLS des appels doit garder.
+constexpr int kBetaListLen = 5;
 // En secondes × configTICK_RATE_HZ, pas pdMS_TO_TICKS : ce dernier multiplie
 // en TickType_t 32 bits, et 21,6 M ms × 1000 Hz déborde.
 constexpr TickType_t kCheckPeriod = (TickType_t)(6 * 3600) * configTICK_RATE_HZ;

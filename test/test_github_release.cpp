@@ -112,8 +112,12 @@ namespace {
 // Hand-written, shaped like GET /repos/{owner}/{repo}/releases?per_page=N:
 // an array, newest first, drafts invisible to anonymous callers but handled.
 std::string Entry(const std::string &tag, bool prerelease, bool draft,
-                  const std::string &asset_url) {
-  return std::string(R"({"tag_name": ")") + tag + R"(", "draft": )" +
+                  const std::string &asset_url,
+                  const std::string &published_at = "") {
+  return std::string(R"({"tag_name": ")") + tag + R"(", )" +
+         (published_at.empty() ? std::string()
+                               : R"("published_at": ")" + published_at + R"(", )") +
+         R"("draft": )" +
          (draft ? "true" : "false") + R"(, "prerelease": )" +
          (prerelease ? "true" : "false") +
          R"(, "html_url": "https://github.com/Gluxur/guition-jc8012p4a1c-intercom/releases/tag/)" +
@@ -151,6 +155,32 @@ TEST(GithubReleaseList, SkipsDraftAndEntryWithoutValidAsset) {
   github_release::Release r = {};
   ASSERT_TRUE(github_release::parse_newest(json.c_str(), kRepo, kAsset, &r));
   EXPECT_STREQ(r.tag, "v2.4.0-beta.2");
+}
+
+TEST(GithubReleaseList, LatestPublishedWinsWhateverTheListOrder) {
+  // Ordre réel de GET /releases le 2026-11-29 : beta.9 en tête, beta.10
+  // (publiée après) rangée plus bas. La tablette en beta.9 ne voyait pas la
+  // beta.10.
+  const std::string json =
+      "[" + Entry("v3.0.0-beta.9", true, false, Url("v3.0.0-beta.9"), "2026-11-29T14:28:08Z") +
+      "," + Entry("v3.0.0-beta.6", true, false, Url("v3.0.0-beta.6"), "2026-11-29T09:34:03Z") +
+      "," + Entry("v3.0.0-beta.10", true, false, Url("v3.0.0-beta.10"), "2026-11-29T15:45:02Z") +
+      "," + Entry("v3.0.0-beta.5", true, false, Url("v3.0.0-beta.5"), "2026-11-28T21:00:00Z") + "]";
+  github_release::Release r = {};
+  ASSERT_TRUE(github_release::parse_newest(json.c_str(), kRepo, kAsset, &r));
+  EXPECT_STREQ(r.tag, "v3.0.0-beta.10");
+  EXPECT_STREQ(r.asset_url, Url("v3.0.0-beta.10").c_str());
+}
+
+TEST(GithubReleaseList, InvalidNewestFallsBackToNextPublished) {
+  const std::string json =
+      "[" + Entry("v3.0.0-beta.9", true, false, Url("v3.0.0-beta.9"), "2026-11-29T14:28:08Z") +
+      "," + Entry("v3.0.0-beta.10", true, false,
+                  "https://github.com/evil/x/releases/download/v3.0.0-beta.10/esp32_p4_webrtc_cam.bin",
+                  "2026-11-29T15:45:02Z") + "]";
+  github_release::Release r = {};
+  ASSERT_TRUE(github_release::parse_newest(json.c_str(), kRepo, kAsset, &r));
+  EXPECT_STREQ(r.tag, "v3.0.0-beta.9");
 }
 
 TEST(GithubReleaseList, RejectsEmptyOrNonArray) {

@@ -121,15 +121,27 @@ bool parse_newest(const char *json, const char *repo, const char *asset,
     return false;
   }
   bool ok = false;
+  // L'ordre de GET /releases n'est PAS celui de publication : le 2026-11-29
+  // la beta.10 y était rangée après la beta.6, et la tablette restait sur la
+  // beta.9. On garde la plus récemment publiée (dates ISO 8601 UTC, comparables
+  // comme chaînes) ; à date égale ou absente, la première de la liste.
   if (cJSON_IsArray(root)) {
+    char best[32] = "";
+    Release cand;
     const cJSON *rel = nullptr;
     cJSON_ArrayForEach(rel, root) {
       if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rel, "draft"))) {
         continue;
       }
-      if (parse_one(rel, repo, asset, out)) {
+      const cJSON *pub = cJSON_GetObjectItemCaseSensitive(rel, "published_at");
+      const char *date = cJSON_IsString(pub) ? pub->valuestring : "";
+      if (ok && strcmp(date, best) <= 0) {
+        continue;
+      }
+      if (parse_one(rel, repo, asset, &cand)) {
+        *out = cand;
+        strlcpy(best, date, sizeof best);
         ok = true;
-        break;
       }
     }
   }

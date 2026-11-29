@@ -22,10 +22,11 @@ struct Release {
 [[nodiscard]] bool parse_latest(const char *json, const char *repo,
                                 const char *asset, Release *out);
 
-// Beta channel. `json` is the array of GET /releases (newest first, pre-releases
-// included, unlike /releases/latest which skips them). Picks the first entry
-// that is not a draft and passes the same checks as parse_latest; entries that
-// fail them are skipped, not fatal. A stable release newer than every beta is
+// Beta channel. `json` is the array of GET /releases (pre-releases included,
+// unlike /releases/latest which skips them). That array is NOT sorted by
+// publication: picks the most recently published (`published_at`) entry that
+// is not a draft and passes the same checks as parse_latest; entries that fail
+// them are skipped, not fatal. A stable release newer than every beta is
 // therefore offered too: the beta channel never stays behind stable.
 [[nodiscard]] bool parse_newest(const char *json, const char *repo,
                                 const char *asset, Release *out);
