@@ -1,4 +1,14 @@
 dependencies:
+  esphome/esp-micro-speech-features:
+    component_hash: 2b720b4ed49fa9df14b24f35fd3ec8a012eddde1c8dd4709448e36a581eebd3e
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.4'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.2.3
   espressif/cjson:
     component_hash: e788323270d90738662d66fffa910bfe1fba019bba087f01557e70c40485b469
     dependencies:
@@ -61,6 +71,16 @@ dependencies:
     - esp32s3
     - esp32s31
     version: 3.3.15
+  espressif/esp-nn:
+    component_hash: 55d167047662a4dc5cc67981581d5e5a98bdca5be80253921dbc526130ff5317
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.1'
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.5.0
   espressif/esp-sr:
     component_hash: 698154c0a94f6c8ac3e1ac669ec3ea741e6f848022b0f89030eddb23f3a31e14
     dependencies:
@@ -89,6 +109,20 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 2.5.5
+  espressif/esp-tflite-micro:
+    component_hash: 6509fe52baded3968ac4d636c9c932fdfda2f86cf3d2f4f7919cf650ad3b8adc
+    dependencies:
+    - name: espressif/esp-nn
+      registry_url: https://components.espressif.com
+      require: private
+      version: '>=1.4.2'
+    - name: idf
+      require: private
+      version: '>=5.1'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.4.3
   espressif/esp_codec_dev:
     component_hash: 4779f31a3ba3f9b38aee1afe6ccb9ba8f6108dc3a6e77d39d7d714e9a215371b
     dependencies:
@@ -258,8 +292,10 @@ dependencies:
       type: service
     version: 9.5.0
 direct_dependencies:
+- esphome/esp-micro-speech-features
 - espressif/cjson
 - espressif/esp-sr
+- espressif/esp-tflite-micro
 - espressif/esp_codec_dev
 - espressif/esp_hosted
 - espressif/esp_lcd_touch
@@ -268,6 +304,6 @@ direct_dependencies:
 - espressif/esp_wifi_remote
 - espressif/mdns
 - lvgl/lvgl
-manifest_hash: 8fbca591d18b55c1dcb9ef43152eef96c24a2cfd9b1ecebb93a8e0a10d76b3a5
+manifest_hash: 1afb7d959cae0d757cce184607b819923e291e6870218298b1500841e401b468
 target: esp32p4
 version: 3.0.0

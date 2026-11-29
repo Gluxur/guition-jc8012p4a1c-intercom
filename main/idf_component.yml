@@ -37,6 +37,13 @@ dependencies:
   # elle le visiteur s'entend dans la platine (HP de la tablette -> micro).
   # Seule la bibliothèque AEC est utilisée, aucun modèle (WakeNet/MultiNet).
   espressif/esp-sr: "~2.5.5"
+  # Wake word sur la tablette (app/wake_word.cpp) : modèles microWakeWord
+  # (streaming, variables de ressource) exécutés par TFLite Micro, features
+  # calculées par le microfrontend TFLM forké pour microWakeWord. Apache-2.0
+  # tous les deux. Le openWakeWord de HA ratait la voix de l'utilisateur avec
+  # la TV (mesures 2026-11-29, spec on-device-wake-word).
+  espressif/esp-tflite-micro: "~1.4.1"
+  esphome/esp-micro-speech-features: "~1.2.3"
   # mDNS (net/esphome_api.cpp): Home Assistant discovers the ESPHome native API
   # through a `_esphomelib._tcp` service; without it the device must be added
   # by IP by hand.
