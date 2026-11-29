@@ -279,7 +279,7 @@ void mic_task(void *) {
       bool heard = false;
       if (m.wants_detection()) {
         heard = wake_word::process(pcm, kChunkSamples);
-        // Son brut (avant le gain du wake word) : ce que le micro donne.
+        // Son brut du micro, celui que reçoit le modèle.
         ww_capture::feed(pcm, kChunkSamples, heard ? 1.0f : wake_word::score());
       }
       if (heard && m.on_wake_word(now) == voice_logic::Action::kStart) {

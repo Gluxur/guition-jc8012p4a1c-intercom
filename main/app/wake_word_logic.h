@@ -39,29 +39,6 @@ private:
   float last_mean_ = 0.0f;
 };
 
-// Gain automatique du micro avant le modèle (pas de l'audio envoyé à HA, que
-// HA traite lui-même). Le micro brut est ~20 dB sous les enregistrements sur
-// lesquels le modèle a été validé ; un gain fixe sature la parole proche et
-// fait chuter les scores. Par trame : crête mesurée AVANT le gain, enveloppe à
-// attaque immédiate et relâchement lent, gain qui descend tout de suite et
-// remonte de 0,5 dB par trame, borné à [1, 20]. Réglage simulé sur les
-// enregistrements (scores 0,93-0,99 à -20/-30 dB, 0 fausse alerte sur 28 min).
-class Agc {
-public:
-  static constexpr float kTarget = 16383.0f; // moitié de la pleine échelle
-  static constexpr float kMaxGain = 20.0f;
-  // Par trame de 32 ms : ~2 s pour perdre 10 dB d'enveloppe.
-  static constexpr float kRelease = 0.985f;
-  static constexpr float kRiseDb = 0.5f;
-
-  // En place.
-  void process(int16_t *pcm, size_t n);
-
-private:
-  float env_ = 0.0f;
-  float gain_ = 1.0f;
-};
-
 struct Manifest {
   char wake_word[32];
   float cutoff;

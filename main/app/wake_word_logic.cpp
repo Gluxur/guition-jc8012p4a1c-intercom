@@ -56,32 +56,6 @@ void Detector::reset() {
   next_ = 0;
 }
 
-void Agc::process(int16_t *pcm, size_t n) {
-  int32_t peak = 0;
-  for (size_t i = 0; i < n; i++) {
-    const int32_t a = pcm[i] < 0 ? -static_cast<int32_t>(pcm[i]) : pcm[i];
-    if (a > peak) {
-      peak = a;
-    }
-  }
-  const float p = static_cast<float>(peak);
-  env_ = p > env_ * kRelease ? p : env_ * kRelease;
-  float want = kMaxGain;
-  if (env_ > 0.0f) {
-    want = kTarget / env_;
-    want = want < 1.0f ? 1.0f : (want > kMaxGain ? kMaxGain : want);
-  }
-  static const float kRise = std::pow(10.0f, kRiseDb / 20.0f);
-  // Remontée lente (pas de pompage entre deux syllabes), descente immédiate :
-  // la crête de CETTE trame est déjà dans env_, elle ne sature pas.
-  const float up = gain_ * kRise;
-  gain_ = up < want ? up : want;
-  for (size_t i = 0; i < n; i++) {
-    const long v = std::lround(static_cast<float>(pcm[i]) * gain_);
-    pcm[i] = static_cast<int16_t>(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
-  }
-}
-
 namespace {
 
 struct JsonDeleter {
