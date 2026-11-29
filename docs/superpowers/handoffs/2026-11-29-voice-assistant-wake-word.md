@@ -116,3 +116,25 @@ Une fois wake word + § 4 validés : beta suivante ou release, puis PR de
   31 dBFS, volume 1.0) à chaque run. À tester **au calme** d'abord.
 - Si le bruit télé reste bloquant : automatisation qui baisse la télé sur
   détection du wake word.
+
+## Mise à jour 2026-11-29 midi
+
+- Wake word : rejoués à openWakeWord (port 10400 ouvert puis refermé), les
+  passages ratés le restent → contenu audio, pas transport ni HA. Pas de
+  saturation sur l'écoute ratée. Extraits à écouter par l'utilisateur
+  (scratchpad `ecoute/`). Debug recording HA **encore actif** (à retirer :
+  restaurer `conf.orig.yaml`, check_config, restart, vider
+  `/share/assist_pipeline`, arrêter File editor).
+- Alias `lampe télé` ajouté à `light.wifiplug2` (nom « TV » en conflit avec
+  `light.tv` non exposé) ; renommage proposé, pas fait.
+- **Resets SW inexpliqués** : 07:42, 09:46, 12:21 le 29 (contre ~1 / 2 jours
+  avant), pendant l'écoute continue. Aucun de nos `esp_restart()` (tous
+  journalisent + flush). Suspect : esp_hosted
+  (`CONFIG_ESP_HOSTED_TRANSPORT_RESTART_ON_FAILURE=y`), co-proc C6 en 2.3.0 vs
+  host 2.12.0 (warning « Upgrade co-proc to avoid RPC timeouts »).
+- **v3.0.0-beta.7** : `last_words` — 3 Ko de log en mémoire LP (RTC_NOINIT),
+  recopiés après le bandeau BOOT au démarrage suivant (`last_words: > …`). Au
+  prochain reset, lire ces lignes pour confirmer la cause. Si c'est esp_hosted :
+  mise à jour du firmware C6 (à préparer à part).
+- Utilisateur ne veut PAS la restauration de page après reboot pour l'instant
+  (il veut voir quand ça reboote).
