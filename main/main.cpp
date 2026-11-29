@@ -30,6 +30,7 @@
 #include "net/wifi_net.h"
 #include "sys/crumb.h"
 #include "sys/last_words.h"
+#include "sys/panic_note.h"
 #include "sys/dbg_log.h"
 #include "sys/i18n.h"
 #include "sys/net_wdt.h"
@@ -350,6 +351,7 @@ extern "C" void app_main(void) {
   // Même place, même raison : le message d'erreur d'un reset que personne
   // n'a journalisé avant de couper (esp_hosted) doit atterrir sur la carte.
   last_words::report_previous();
+  panic_note::report_previous();
 
   // Après le montage de la carte : crée /sdcard/calls et relit le compteur
   // d'appels manqués. Avant camera_session/mic_session, qui l'appellent.

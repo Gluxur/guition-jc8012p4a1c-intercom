@@ -63,6 +63,7 @@ idf_component_register(
          "sys/bmp_header.cpp"
          "sys/crumb.cpp"
          "sys/last_words.cpp"
+         "sys/panic_note.cpp"
          "sys/tail_ring.cpp"
          "sys/dbg_log.cpp"
          "sys/i18n.cpp"
@@ -113,3 +114,7 @@ idf_component_register(
              esp_https_ota esp_app_format fatfs espressif__esp_tinyusb
              espressif__esp-sr espressif__mdns
              espressif__esp-tflite-micro esphome__esp-micro-speech-features)
+
+# sys/panic_note.cpp enveloppe le gestionnaire de panic d'ESP-IDF pour garder
+# la cause en mémoire LP : le panic n'écrit que sur l'UART, absente en service.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
