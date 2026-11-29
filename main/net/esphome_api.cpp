@@ -198,6 +198,10 @@ constexpr uint8_t kVoiceCmdStop = 1;
 constexpr uint8_t kVoiceCmdStart = 2;
 std::atomic<uint8_t> s_voice_cmd{0};
 std::atomic<bool> s_voice_sub{false};
+// Parameters of the pending start, written by the voice task before it sets
+// kVoiceCmdStart, read by the server task under s_voice_mux.
+uint32_t s_voice_flags = 0;
+char s_voice_phrase[32] = {};
 // A run is open: the select timeout drops to 20 ms so the 32 ms chunks leave
 // steadily instead of in 100 ms bursts.
 std::atomic<bool> s_voice_run{false};
@@ -1041,9 +1045,15 @@ void drain_voice() {
     send_written(*c, kVoiceAssistantRequest, w);
   }
   if (cmd & kVoiceCmdStart) {
+    uint32_t flags;
+    char phrase[sizeof s_voice_phrase];
+    taskENTER_CRITICAL(&s_voice_mux);
+    flags = s_voice_flags;
+    memcpy(phrase, s_voice_phrase, sizeof phrase);
+    taskEXIT_CRITICAL(&s_voice_mux);
     esphome_pb::Writer w = writer();
-    esphome_voice::encode_request(w, true, esphome_voice::kRequestUseWakeWord,
-                                  &esphome_voice::kAudioSettings);
+    esphome_voice::encode_request(w, true, flags,
+                                  &esphome_voice::kAudioSettings, phrase);
     send_written(*c, kVoiceAssistantRequest, w);
   }
   // Bounded per pass, like the logs: 8 chunks = 256 ms of audio, more than a
@@ -1899,10 +1909,15 @@ bool call_action_sync(const char *service, const Kv *data, size_t n,
 
 // --- Voice assistant ---------------------------------------------------------
 
-bool voice_start() {
+bool voice_start(uint32_t flags, const char *wake_word_phrase) {
   if (s_cfg == nullptr || s_cfg->voice == nullptr || !s_voice_sub.load()) {
     return false;
   }
+  taskENTER_CRITICAL(&s_voice_mux);
+  s_voice_flags = flags;
+  strlcpy(s_voice_phrase, wake_word_phrase != nullptr ? wake_word_phrase : "",
+          sizeof s_voice_phrase);
+  taskEXIT_CRITICAL(&s_voice_mux);
   voice_ring_clear();
   s_voice_run = true;
   s_voice_cmd.fetch_or(kVoiceCmdStart);

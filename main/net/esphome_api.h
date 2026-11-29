@@ -218,11 +218,12 @@ bool call_action_sync(const char *service, const Kv *data, size_t n,
 
 // --- Voice assistant ---------------------------------------------------------
 
-// Asks HA to start a pipeline run that begins with ITS wake word stage
-// (VoiceAssistantRequest start, flag USE_WAKE_WORD). Answer through
-// VoiceHooks::on_response. Safe from any task; false if no client holds the
-// voice subscription.
-bool voice_start();
+// Asks HA to start a pipeline run (VoiceAssistantRequest start). `flags`:
+// esphome_voice::kRequestUseWakeWord = HA runs ITS wake word stage first;
+// kRequestUseVad alone = the tablet already heard `wake_word_phrase`, HA
+// starts at STT. Answer through VoiceHooks::on_response. Safe from any task;
+// false if no client holds the voice subscription.
+bool voice_start(uint32_t flags, const char *wake_word_phrase);
 
 // Ends the current run (VoiceAssistantRequest start = false) and drops the
 // audio not sent yet. Safe from any task.

@@ -88,9 +88,12 @@ struct AudioSettings {
 inline constexpr AudioSettings kAudioSettings{2, 31, 1.0f};
 
 // VoiceAssistantRequest (id 90). `audio` nullptr = no audio_settings field
-// (stop requests).
+// (stop requests). `wake_word_phrase` (field 5): the word the tablet heard
+// itself, sent with flags = kRequestUseVad so HA starts at STT; nullptr or
+// "" = not written.
 void encode_request(esphome_pb::Writer &w, bool start, uint32_t flags,
-                    const AudioSettings *audio);
+                    const AudioSettings *audio,
+                    const char *wake_word_phrase = nullptr);
 // VoiceAssistantAudio (id 106): `bytes` of s16le PCM, or end of stream.
 void encode_audio(esphome_pb::Writer &w, const void *pcm, size_t bytes,
                   bool end);

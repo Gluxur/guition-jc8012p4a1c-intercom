@@ -171,7 +171,8 @@ void mic_task(void *) {
         m.tick(prefs::voice_assistant(), subscribed, audio_free(), now);
     if (a == voice_logic::Action::kStart) {
       ESP_LOGI(TAG, "démarrage d'un run");
-      if (!esphome_api::voice_start()) {
+      if (!esphome_api::voice_start(esphome_voice::kRequestUseWakeWord,
+                                    nullptr)) {
         m.on_response(false, now);
       }
       sent = lost = 0;

@@ -48,6 +48,32 @@ TEST(EsphomeVoicePb, RequestStartWithAudioSettings) {
                                   0x3f}));
 }
 
+TEST(EsphomeVoicePb, RequestStartWithWakeWordPhrase) {
+  // Wake word détecté sur la tablette : VAD seul (HA démarre au STT) et le
+  // mot entendu en champ 5 (wake_word_phrase).
+  uint8_t buf[40];
+  Writer w(buf, sizeof buf);
+  const esphome_voice::AudioSettings a{2, 31, 1.0f};
+  esphome_voice::encode_request(w, true, esphome_voice::kRequestUseVad, &a,
+                                "Alexa");
+  ASSERT_TRUE(w.ok());
+  // 0x2a = field 5, LEN ; 5 octets "Alexa".
+  EXPECT_EQ(bytes_of(w),
+            (std::vector<uint8_t>{0x08, 0x01, 0x18, 0x01, 0x22, 0x09, 0x08,
+                                  0x02, 0x10, 0x1f, 0x1d, 0x00, 0x00, 0x80,
+                                  0x3f, 0x2a, 0x05, 0x41, 0x6c, 0x65, 0x78,
+                                  0x61}));
+}
+
+TEST(EsphomeVoicePb, RequestEmptyPhraseIsOmitted) {
+  uint8_t buf[32];
+  Writer w(buf, sizeof buf);
+  esphome_voice::encode_request(w, true, esphome_voice::kRequestUseWakeWord,
+                                nullptr, "");
+  ASSERT_TRUE(w.ok());
+  EXPECT_EQ(bytes_of(w), (std::vector<uint8_t>{0x08, 0x01, 0x18, 0x02}));
+}
+
 TEST(EsphomeVoicePb, RequestSettingsTooBigFailsWriter) {
   uint8_t buf[8];
   Writer w(buf, sizeof buf);

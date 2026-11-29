@@ -100,7 +100,7 @@ bool decode_event(const uint8_t *p, size_t n, EventMsg *out) {
 }
 
 void encode_request(esphome_pb::Writer &w, bool start, uint32_t flags,
-                    const AudioSettings *audio) {
+                    const AudioSettings *audio, const char *wake_word_phrase) {
   w.boolean(1, start);
   w.u32(3, flags);
   if (audio != nullptr) {
@@ -113,6 +113,7 @@ void encode_request(esphome_pb::Writer &w, bool start, uint32_t flags,
       w.bytes(4, m.data(), m.size());
     }
   }
+  w.str(5, wake_word_phrase);
 }
 
 void encode_audio(esphome_pb::Writer &w, const void *pcm, size_t bytes,
