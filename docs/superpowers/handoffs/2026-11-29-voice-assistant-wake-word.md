@@ -96,3 +96,23 @@ Rappel debug HA : dans un run `pipeline_debug`, `wake_word-end` avec
 
 Une fois wake word + § 4 validés : beta suivante ou release, puis PR de
 `feat/voice-assistant` (attention à la base `feat/ui-screenshots`).
+
+## Mise à jour 2026-11-29 matin
+
+- `alexa` déclenche bien ; c'est la **transcription** qui échouait : Whisper
+  (`model: auto`, VM CPU) inventait des phrases (« Je vous remercie… ») ou ne
+  rendait rien.
+- **DNS** : AdGuard (sur HA, DNS primaire de HA et du réseau) avait pour seul
+  amont Quad9, injoignable ici (DoH 403, DoT EOF, 9.9.9.9 timeout) → REFUSED
+  pour tout le monde. Passé à `https://cloudflare-dns.com/dns-query` + fallback
+  Freebox `192.168.1.254`.
+- **Speech-to-Phrase** démarré, modèle fr entraîné, intégration Wyoming
+  ajoutée, pipeline `local stt and tts` → `stt.speech_to_phrase` (Whisper
+  reste installé). Sauvegardes : `adguard_dns_before.json`,
+  `pipeline_before.json` dans le scratchpad de la session (temporaire).
+- 1er essai Speech-to-Phrase : « allume lumière tv » (entité `lumiere tv`
+  exposée) avec un dessin animé en fond → VAD ouvert 9 s, rien reconnu.
+- **v3.0.0-beta.6** : la tablette envoie `audio_settings` (bruit 2, gain auto
+  31 dBFS, volume 1.0) à chaque run. À tester **au calme** d'abord.
+- Si le bruit télé reste bloquant : automatisation qui baisse la télé sur
+  détection du wake word.
