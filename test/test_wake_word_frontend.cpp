@@ -39,7 +39,7 @@ std::vector<std::vector<unsigned>> load_golden() {
   int c;
   while (fscanf(f, "%u", &v) == 1) {
     row.push_back(v);
-    while ((c = fgetc(f)) == ' ') {
+    while ((c = fgetc(f)) == ' ' || c == '\r') { // CRLF au checkout Windows
     }
     if (c == '\n' || c == EOF) {
       rows.push_back(row);
