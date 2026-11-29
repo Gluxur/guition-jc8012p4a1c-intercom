@@ -138,3 +138,9 @@ Une fois wake word + § 4 validés : beta suivante ou release, puis PR de
   mise à jour du firmware C6 (à préparer à part).
 - Utilisateur ne veut PAS la restauration de page après reboot pour l'instant
   (il veut voir quand ça reboote).
+
+## Mise à jour 2026-11-29 après-midi
+
+- **Cause des resets trouvée (beta.7, boot #361)** : `sdmmc_send_cmd returned 0x107` → `H_SDIO_DRV: Unrecoverable host sdio state` → esp_hosted redémarre l'hôte. esp_hosted inchangé (2.12.13) depuis le début : le bump 2ce4360 (esp_wifi_remote 1.6.3→1.6.5) n'est pas en cause a priori. Fréquence ~1/jour avant l'assistant vocal, toutes les 1–2 h depuis le streaming micro continu.
+- **beta.8** : horloge SDIO 40 → 20 MHz (`sdkconfig` + `sdkconfig.defaults`, note dans hardware-notes). À valider : plus de reset sur 3–4 h d'écoute, et lignes `MJPEG … Ko/s` pendant un appel ≈ 1 Mo/s comme avant. Si ça redémarre encore : mise à jour du firmware C6 (2.3.0 → 2.12).
+- **Wake word "alexa", scores openWakeWord local (onnx, seuil 0,5)** sur les extraits validés à l'oreille : 1 (Alexa) 0,995 ; 2 (Alexa) 0,19 ; 3 (Alexa) 0,12 ; 4 (rien, TV) 0,68. Aucun seuil ne marche → entraîner « Hé Maison » avec la voix de l'utilisateur. Script : `scratchpad/oww_score.py`.
