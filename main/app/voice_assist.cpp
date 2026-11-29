@@ -6,7 +6,9 @@
 #include "app/audio_pipeline.h"
 #include "app/camera_session.h"
 #include "app/mic_session.h"
+#include "app/wake_word.h"
 #include "bsp.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -32,6 +34,12 @@ constexpr TickType_t kIdlePoll = pdMS_TO_TICKS(50);
 // Bilan audio périodique pendant l'envoi : une trame perdue = anneau plein,
 // donc socket non inscriptible (Wi-Fi lent). 30 s : diagnostic, pas de spam.
 constexpr int64_t kAudioStatsUs = 30000000;
+// Wake word local : l'audio qui suit le mot attend l'acceptation de HA
+// (quelques dizaines de ms d'habitude, kStartTimeoutUs au pire). 2 s en PSRAM
+// couvrent le début de la commande même sur un Wi-Fi lent ; au-delà le plus
+// ancien est perdu, jamais la tâche micro bloquée.
+constexpr size_t kPendingSamples = 2 * kWideRate;
+int16_t *s_pending = nullptr;
 
 enum class Kind : uint8_t { kSubscribe, kResponse, kEvent };
 
@@ -99,6 +107,14 @@ bool audio_free() {
 // entre notre décision et la bascule l'emporte.
 bool wide_veto() { return !audio_free(); }
 
+void wake_screen() {
+  // Écran en veille : le retour serait invisible.
+  bsp::Bsp &b = bsp::Bsp::instance();
+  if (!b.display_on()) {
+    b.restore_backlight();
+  }
+}
+
 void publish_feedback(const voice_logic::Machine &m) {
   taskENTER_CRITICAL(&s_fb_mux);
   if (s_fb_seq != m.fb_seq()) {
@@ -131,11 +147,7 @@ void handle(voice_logic::Machine &m, const Msg &msg, bool *subscribed,
     m.on_event(msg.ev, now);
     if (msg.ev.type == static_cast<uint32_t>(esphome_voice::Event::kWakeWordEnd)) {
       ESP_LOGI(TAG, "wake word");
-      // Écran en veille : le retour serait invisible.
-      bsp::Bsp &b = bsp::Bsp::instance();
-      if (!b.display_on()) {
-        b.restore_backlight();
-      }
+      wake_screen();
     } else if (msg.ev.type == static_cast<uint32_t>(esphome_voice::Event::kSttEnd)) {
       ESP_LOGI(TAG, "compris : \"%s\"", msg.ev.text);
     } else if (msg.ev.type ==
@@ -152,9 +164,32 @@ void handle(voice_logic::Machine &m, const Msg &msg, bool *subscribed,
   }
 }
 
+// Mode local : envoie ce que l'API accepte de la file, sans jamais attendre
+// (voice_audio prend moins quand son anneau est plein). Rend les échantillons
+// partis.
+size_t drain_pending(voice_logic::PcmFifo &f) {
+  size_t total = 0;
+  while (f.size() > 0) {
+    size_t n = 0;
+    const int16_t *p = f.peek(&n);
+    const size_t took = esphome_api::voice_audio(p, n);
+    f.consume(took);
+    total += took;
+    if (took < n) {
+      break;
+    }
+  }
+  return total;
+}
+
 void mic_task(void *) {
   static int16_t pcm[kChunkSamples];
   voice_logic::Machine m;
+  const bool local = wake_word::ready();
+  m.set_local(local);
+  voice_logic::PcmFifo pending(s_pending, local ? kPendingSamples : 0);
+  bool was_listening = false;
+  int64_t ww_stats_at = 0;
   bool subscribed = false;
   bsp::Bsp &b = bsp::Bsp::instance();
   uint32_t sent = 0;
@@ -182,7 +217,26 @@ void mic_task(void *) {
       ESP_LOGI(TAG, "arrêt du run (voie occupée ou désactivé)");
       esphome_api::voice_stop();
     }
+    if (m.wants_detection() && !was_listening) {
+      // Reprise de l'écoute : rien de l'audio d'avant (fin du mot précédent,
+      // commande) ne doit compter pour la prochaine détection.
+      wake_word::reset();
+      ww_stats_at = now + kAudioStatsUs;
+    }
+    was_listening = m.wants_detection();
+    if (m.wants_detection() && now >= ww_stats_at) {
+      const wake_word::Stats st = wake_word::take_stats();
+      ESP_LOGI(TAG,
+               "écoute 30 s : meilleur score %.2f, %lu inférences, moy %lu us, "
+               "max %lu us",
+               static_cast<double>(st.best), (unsigned long)st.inferences,
+               (unsigned long)st.avg_us, (unsigned long)st.max_us);
+      ww_stats_at = now + kAudioStatsUs;
+    }
     if (m.wants_audio() && stats_at != 0 && now >= stats_at) {
+      if (local) {
+        lost = static_cast<uint32_t>(pending.dropped() / kChunkSamples);
+      }
       ESP_LOGI(TAG,
                "audio 30 s : %lu trames envoyées, %lu perdues, niveau crête "
                "%d dBFS, moyen %d dBFS",
@@ -217,7 +271,34 @@ void mic_task(void *) {
       continue;
     }
     // Une bascule à 8 kHz a pu tomber pendant la lecture : trame inutilisable.
-    if (m.wants_audio() && b.sample_rate() == kWideRate) {
+    if (b.sample_rate() != kWideRate) {
+      continue;
+    }
+    if (local) {
+      if (m.wants_detection() && wake_word::process(pcm, kChunkSamples) &&
+          m.on_wake_word(now) == voice_logic::Action::kStart) {
+        ESP_LOGI(TAG, "wake word local, démarrage d'un run");
+        wake_screen();
+        pending.clear();
+        sent = lost = 0;
+        level = voice_logic::Level();
+        stats_at = now + kAudioStatsUs;
+        if (!esphome_api::voice_start(esphome_voice::kRequestUseVad,
+                                      wake_word::phrase())) {
+          m.on_response(false, now);
+        }
+        continue; // la trame du mot lui-même ne fait pas partie de la commande
+      }
+      if (m.state() == voice_logic::State::kStarting) {
+        pending.push(pcm, kChunkSamples);
+      } else if (m.wants_audio()) {
+        level.add(pcm, kChunkSamples);
+        pending.push(pcm, kChunkSamples);
+        sent += static_cast<uint32_t>(drain_pending(pending) / kChunkSamples);
+      }
+      continue;
+    }
+    if (m.wants_audio()) {
       level.add(pcm, kChunkSamples);
       if (esphome_api::voice_audio(pcm, kChunkSamples) == kChunkSamples) {
         sent++;
@@ -236,10 +317,23 @@ bool init() {
     ESP_LOGE(TAG, "file non créée : assistant vocal indisponible");
     return false;
   }
+  // Après le montage de la carte SD (modèle de remplacement éventuel). Échec
+  // = mode HA : micro en continu, wake word chez HA, comme avant.
+  if (wake_word::init()) {
+    s_pending = static_cast<int16_t *>(heap_caps_malloc(
+        kPendingSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+    if (s_pending == nullptr) {
+      ESP_LOGE(TAG, "file d'attente audio non allouée");
+      return false;
+    }
+  } else {
+    ESP_LOGW(TAG, "wake word local indisponible : wake word de Home Assistant");
+  }
   // Cœur 1, priorité 3 : ne tourne qu'hors appel, quand peer_loop/mjpeg_rnd
   // dorment ; sous aud_render (6) qui doit garder la main sur la sonnerie.
-  // Pile en PSRAM : ni FATFS, ni NVS, ni esp-sr ici.
-  if (xTaskCreatePinnedToCoreWithCaps(mic_task, "voice_mic", 6 * 1024, nullptr,
+  // Pile en PSRAM : ni FATFS, ni NVS, ni esp-sr ici. 12 Ko : les noyaux
+  // TFLite Micro du wake word local tournent sur cette pile.
+  if (xTaskCreatePinnedToCoreWithCaps(mic_task, "voice_mic", 12 * 1024, nullptr,
                                       3, nullptr, 1,
                                       MALLOC_CAP_SPIRAM) != pdPASS) {
     ESP_LOGE(TAG, "tâche non créée : assistant vocal indisponible");

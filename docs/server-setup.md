@@ -233,12 +233,18 @@ The key is the `noise_psk` of the ESPHome entry in Home Assistant's
 `/config/.storage/core.config_entries` (diagnostics downloads redact it).
 Treat it like a password.
 
-### Voice assistant ("Hé Maison")
+### Voice assistant ("Alexa")
 
-The tablet can act as an Assist satellite: while idle it streams its
-microphone (16 kHz) to Home Assistant, which detects the wake word, transcribes
-and runs the command. The tablet only shows the result. Nothing is streamed
-during a ring, a call, a camera view or an OTA.
+The tablet can act as an Assist satellite: while idle it listens for the wake
+word **itself** (microWakeWord "Alexa"), then streams the microphone (16 kHz)
+to Home Assistant, which transcribes and runs the command. The tablet only
+shows the result. Nothing leaves the tablet before the wake word, and nothing
+is listened to during a ring, a call, a camera view or an OTA.
+
+Why on the tablet: HA's openWakeWord `alexa` missed the user's voice with the
+TV on and fired on TV audio (2026-11-29); microWakeWord caught every "Alexa"
+and stayed silent on 25 min of TV. Streaming only after the wake word also
+removed the continuous Wi-Fi load.
 
 1. Turn it on: *Configuration → Assistant vocal* on the tablet, or the switch
    **Voice assistant** on the device page (category configuration). Off by
@@ -247,12 +253,12 @@ during a ring, a call, a camera view or an OTA.
 2. After the update HA shows an **Assist satellite** entity for the device.
    On its page pick the pipeline (language French).
 3. Pipeline (*Settings → Voice assistants*):
-   - **Wake word**: openWakeWord (add-on or Wyoming container on the NUC) with
-     a custom model "Hé Maison" / "OK Maison". A single short word such as
-     "Maison" triggers too often. Train it with the openWakeWord training
-     notebook (synthetic French voices), copy the `.tflite` to the add-on's
-     custom model folder, restart the add-on, then select it in the pipeline's
-     wake word section.
+   - **Wake word**: nothing to set up in HA; the pipeline starts at
+     speech-to-text. To use another word, copy a microWakeWord v2 model and
+     its manifest to the SD card as `/sdcard/wakeword/model.tflite` and
+     `/sdcard/wakeword/model.json` (10 ms feature step) and reboot; the boot
+     log says which model loaded (`ww: modèle …`). openWakeWord in HA is only
+     used if the tablet cannot load any model.
    - **Speech-to-text**: Speech-to-Phrase for a fixed set of commands (fast,
      French, cannot invent sentences), Whisper for free sentences. Small
      Whisper models (`auto` on a CPU VM) hallucinate French sentences from
@@ -272,10 +278,13 @@ during a ring, a call, a camera view or an OTA.
    - "je vais me coucher": an automation with a **Sentence** trigger
      (`je vais me coucher`) whose action activates the scene.
 
-Troubleshooting from the board logs (tag `voice`), in the order of a good run:
-`Home Assistant abonné` → `démarrage d'un run` → `pipeline accepté, envoi du
-micro` → (every 30 s) `audio 30 s : N trames envoyées, M perdues` → `wake word`
-→ `compris : "..."` → `réponse : "..."` → `fin du run`. About 940 frames per
+Troubleshooting from the board logs (tags `ww` and `voice`), in the order of
+a good run: `ww: "Alexa" prêt` (boot) → `Home Assistant abonné` → (every 30 s)
+`écoute 30 s : meilleur score S, N inférences, moy X us, max Y us` →
+`ww: "Alexa" détecté (score S)` → `wake word local, démarrage d'un run` →
+`pipeline accepté, envoi du micro` → `compris : "..."` → `réponse : "..."` →
+`fin du run`. A best score that stays near 0 while you say the word means the
+model does not hear you (mic gain, distance); scores above 0.9 trigger. About 940 frames per
 30 s is the full stream; lost frames mean the socket was not writable (weak
 Wi-Fi). HA side, *Settings → Voice assistants → pipeline → ⋮ → Debug* lists
 each run with its audio. An `erreur HA wake-provider-missing` means

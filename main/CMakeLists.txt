@@ -20,6 +20,9 @@ idf_component_register(
          "app/video_mjpeg.cpp"
          "app/voice_assist.cpp"
          "app/voice_assist_logic.cpp"
+         "app/wake_word.cpp"
+         "app/wake_word_frontend.cpp"
+         "app/wake_word_logic.cpp"
          "ui/gate_style.cpp"
          "ui/ui.cpp"
          "ui/ui_agenda.cpp"
@@ -98,10 +101,15 @@ idf_component_register(
                 "images/weather_icons_lottie/thunderstorms-rain.json"
                 "images/weather_icons_lottie/wind.json"
                 "images/weather_icons_lottie/tornado.json"
+                # Wake word intégré (app/wake_word.cpp) : esphome/micro-wake-word-models
+                # v2, Apache-2.0 (models/LICENSE, models/NOTICE).
+                "models/alexa.tflite"
+                "models/alexa.json"
     # espressif__cjson : ex-composant `json` d'ESP-IDF, retiré en 6.0 et déplacé
     # vers le registre. Il s'enregistre sous son nom de dossier, d'où le préfixe.
     REQUIRES log espressif__cjson esp_wifi esp_event esp_netif nvs_flash esp_http_client
              esp_http_server
              espressif__esp_peer bsp esp_mm esp_driver_jpeg mbedtls app_update
              esp_https_ota esp_app_format fatfs espressif__esp_tinyusb
-             espressif__esp-sr espressif__mdns)
+             espressif__esp-sr espressif__mdns
+             espressif__esp-tflite-micro esphome__esp-micro-speech-features)

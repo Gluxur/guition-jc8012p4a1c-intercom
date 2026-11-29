@@ -1,9 +1,10 @@
 #pragma once
 
 // Assistant vocal : la tablette est un satellite Assist de Home Assistant.
-// Le micro part en continu (16 kHz) vers HA, qui fait le wake word
-// (openWakeWord), la transcription et l'intention ; la tablette n'affiche que
-// le retour. Coupé pendant toute sonnerie, tout appel, toute session caméra et
+// Elle détecte elle-même le wake word (app/wake_word, microWakeWord) et
+// n'envoie le micro (16 kHz) à HA qu'ensuite ; HA fait la transcription et
+// l'intention, la tablette n'affiche que le retour. Sans modèle chargé :
+// micro en continu, wake word chez HA (openWakeWord). Coupé pendant toute sonnerie, tout appel, toute session caméra et
 // toute OTA, et tant que le réglage est éteint (défaut).
 
 #include <cstddef>
