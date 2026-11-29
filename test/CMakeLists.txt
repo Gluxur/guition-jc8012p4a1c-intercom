@@ -109,6 +109,7 @@ add_executable(tests
   test_i18n.cpp
   test_tail_ring.cpp
   test_wake_word_frontend.cpp
+  test_wake_word_logic.cpp
   # Sources applicatives réelles, compilées pour le host. En ajouter une ici
   # n'est légitime que si elle ne tire aucun header de driver ESP-IDF (stubs/
   # ne couvre que le log et le compteur µs, cf. les commentaires en tête).
@@ -135,6 +136,7 @@ add_executable(tests
   "${APP_DIR}/sys/bmp_header.cpp"
   "${APP_DIR}/sys/tail_ring.cpp"
   "${APP_DIR}/app/wake_word_frontend.cpp"
+  "${APP_DIR}/app/wake_word_logic.cpp"
   "${APP_DIR}/net/weather_parse.cpp"
   "${APP_DIR}/sys/i18n.cpp"
   "${APP_DIR}/sys/ota_image_check.cpp"
