@@ -429,6 +429,81 @@ TEST(VoiceLogicLocal, NoWakeWordStateIsIgnored) {
   EXPECT_NE(m.state(), State::kHalted);
 }
 
+// --- File de l'audio entre le wake word et l'acceptation de HA ---------------
+
+TEST(PcmFifo, KeepsOrder) {
+  int16_t store[8];
+  voice_logic::PcmFifo f(store, 8);
+  const int16_t a[3] = {1, 2, 3};
+  f.push(a, 3);
+  EXPECT_EQ(f.size(), 3u);
+  size_t n = 0;
+  const int16_t *p = f.peek(&n);
+  ASSERT_EQ(n, 3u);
+  EXPECT_EQ(p[0], 1);
+  EXPECT_EQ(p[2], 3);
+  f.consume(2);
+  p = f.peek(&n);
+  ASSERT_EQ(n, 1u);
+  EXPECT_EQ(p[0], 3);
+}
+
+TEST(PcmFifo, OverflowDropsOldest) {
+  // HA lent à répondre : on perd le début, jamais la fin de la commande, et
+  // la tâche micro n'attend jamais.
+  int16_t store[4];
+  voice_logic::PcmFifo f(store, 4);
+  const int16_t a[6] = {1, 2, 3, 4, 5, 6};
+  f.push(a, 6);
+  EXPECT_EQ(f.size(), 4u);
+  EXPECT_EQ(f.dropped(), 2u);
+  int16_t out[4];
+  size_t got = 0;
+  while (f.size() > 0) {
+    size_t n = 0;
+    const int16_t *p = f.peek(&n);
+    for (size_t k = 0; k < n; k++) {
+      out[got++] = p[k];
+    }
+    f.consume(n);
+  }
+  ASSERT_EQ(got, 4u);
+  EXPECT_EQ(out[0], 3);
+  EXPECT_EQ(out[3], 6);
+}
+
+TEST(PcmFifo, PeekIsContiguousAcrossWrap) {
+  int16_t store[4];
+  voice_logic::PcmFifo f(store, 4);
+  const int16_t a[3] = {1, 2, 3};
+  f.push(a, 3);
+  f.consume(2); // reste 3, en case 2
+  const int16_t b[2] = {4, 5};
+  f.push(b, 2); // 4 en case 3, 5 repart en case 0
+  size_t n = 0;
+  const int16_t *p = f.peek(&n);
+  ASSERT_EQ(n, 2u);
+  EXPECT_EQ(p[0], 3);
+  EXPECT_EQ(p[1], 4);
+  f.consume(2);
+  p = f.peek(&n);
+  ASSERT_EQ(n, 1u);
+  EXPECT_EQ(p[0], 5);
+}
+
+TEST(PcmFifo, ClearEmpties) {
+  int16_t store[4];
+  voice_logic::PcmFifo f(store, 4);
+  const int16_t a[2] = {1, 2};
+  f.push(a, 2);
+  f.clear();
+  EXPECT_EQ(f.size(), 0u);
+  EXPECT_EQ(f.dropped(), 0u);
+  size_t n = 7;
+  f.peek(&n);
+  EXPECT_EQ(n, 0u);
+}
+
 } // namespace
 
 // Niveau du micro (bilan 30 s). dBFS = 20 log10(x / 32768), arrondi à l'entier.

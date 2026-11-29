@@ -56,6 +56,30 @@ private:
   uint32_t n_ = 0;
 };
 
+// File d'échantillons sur une mémoire fournie par l'appelant : l'audio qui
+// suit le wake word local attend l'acceptation de HA, puis part au rythme où
+// l'API le prend. Pleine, elle écrase le plus ancien : la tâche micro ne
+// bloque jamais. Sans verrou (une seule tâche).
+class PcmFifo {
+public:
+  PcmFifo(int16_t *store, size_t cap) : buf_(store), cap_(cap) {}
+  void push(const int16_t *pcm, size_t n);
+  // Plus ancien bloc contigu (*n échantillons, 0 si vide).
+  const int16_t *peek(size_t *n) const;
+  void consume(size_t n);
+  void clear();
+  [[nodiscard]] size_t size() const { return len_; }
+  // Échantillons écrasés depuis le dernier clear().
+  [[nodiscard]] size_t dropped() const { return dropped_; }
+
+private:
+  int16_t *buf_;
+  size_t cap_;
+  size_t head_ = 0; // plus ancien
+  size_t len_ = 0;
+  size_t dropped_ = 0;
+};
+
 class Machine {
 public:
   // Appelée périodiquement par la tâche micro. `audio_free` : rien d'autre

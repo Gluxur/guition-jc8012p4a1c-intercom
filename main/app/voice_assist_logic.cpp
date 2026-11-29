@@ -60,6 +60,38 @@ int Level::rms_dbfs() const {
                  : to_dbfs(std::sqrt(static_cast<double>(sumsq_) / n_));
 }
 
+void PcmFifo::push(const int16_t *pcm, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    if (len_ == cap_) {
+      head_ = (head_ + 1) % cap_;
+      len_--;
+      dropped_++;
+    }
+    buf_[(head_ + len_) % cap_] = pcm[i];
+    len_++;
+  }
+}
+
+const int16_t *PcmFifo::peek(size_t *n) const {
+  const size_t to_end = cap_ - head_;
+  *n = len_ < to_end ? len_ : to_end;
+  return buf_ + head_;
+}
+
+void PcmFifo::consume(size_t n) {
+  if (n > len_) {
+    n = len_;
+  }
+  head_ = len_ == n ? 0 : (head_ + n) % cap_;
+  len_ -= n;
+}
+
+void PcmFifo::clear() {
+  head_ = 0;
+  len_ = 0;
+  dropped_ = 0;
+}
+
 void Machine::set_fb(Fb fb, const char *text) {
   fb_ = fb;
   strncpy(fb_text_, text != nullptr ? text : "", sizeof fb_text_ - 1);
