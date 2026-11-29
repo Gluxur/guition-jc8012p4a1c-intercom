@@ -28,6 +28,10 @@ constexpr size_t kTotal = kPreSamples + kPostSamples;
 // Sous le seuil de 0,9 mais nettement au-dessus du bruit de la pièce
 // (meilleurs scores TV/silence relevés : 0,00-0,27).
 constexpr float kTrigger = 0.4f;
+// Ou dès qu'on parle près de la tablette (crête > -21 dBFS) : les « Alexa »
+// ratés restent sous 0,4 et ne seraient jamais gardés (2026-11-29 18:15,
+// deux voix, scores 0,00-0,15).
+constexpr int16_t kLoudPeak = 3000;
 constexpr int64_t kCooldownUs = 20 * 1000000LL;
 constexpr int kMaxPerBoot = 30;
 
@@ -37,6 +41,7 @@ voice_logic::PcmFifo *s_pre = nullptr;
 size_t s_post_left = 0;
 size_t s_len = 0;
 float s_peak_score = 0.0f;
+bool s_by_level = false;
 int64_t s_next_ok = 0;
 int s_count = 0;
 std::atomic<bool> s_writing{false};
@@ -47,8 +52,8 @@ void writer_task(void *) {
     xSemaphoreTake(s_go, portMAX_DELAY);
     mkdir(kDir, 0775); // déjà là : EEXIST, sans importance
     char path[64];
-    snprintf(path, sizeof path, "%s/cap_%02d_%02d.raw", kDir, s_count,
-             static_cast<int>(s_peak_score * 100));
+    snprintf(path, sizeof path, "%s/cap_%02d_%02d%s.raw", kDir, s_count,
+             static_cast<int>(s_peak_score * 100), s_by_level ? "_niv" : "");
     // POSIX et non stdio : le tampon de picolibc déborde d'un octet en
     // écriture (cf. app/call_history.cpp).
     const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0664);
@@ -110,10 +115,19 @@ void feed(const int16_t *pcm, size_t n, float score) {
   }
   s_pre->push(pcm, n);
   const int64_t now = esp_timer_get_time();
-  if (score < kTrigger || now < s_next_ok || s_count >= kMaxPerBoot ||
-      s_writing.load()) {
+  int16_t peak = 0;
+  for (size_t i = 0; i < n; i++) {
+    const int16_t a = pcm[i] < 0 ? static_cast<int16_t>(-(pcm[i] + 1)) : pcm[i];
+    if (a > peak) {
+      peak = a;
+    }
+  }
+  const bool by_score = score >= kTrigger;
+  if ((!by_score && peak < kLoudPeak) || now < s_next_ok ||
+      s_count >= kMaxPerBoot || s_writing.load()) {
     return;
   }
+  s_by_level = !by_score;
   // Déclenchement : 2 s d'avant (trame courante comprise) puis 1 s d'après.
   s_len = 0;
   while (s_pre->size() > 0) {

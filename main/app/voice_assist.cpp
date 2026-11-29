@@ -191,6 +191,7 @@ void mic_task(void *) {
   voice_logic::PcmFifo pending(s_pending, local ? kPendingSamples : 0);
   bool was_listening = false;
   int64_t ww_stats_at = 0;
+  voice_logic::Level ww_level; // niveau du micro pendant l'écoute locale
   bool subscribed = false;
   bsp::Bsp &b = bsp::Bsp::instance();
   uint32_t sent = 0;
@@ -229,9 +230,11 @@ void mic_task(void *) {
       const wake_word::Stats st = wake_word::take_stats();
       ESP_LOGI(TAG,
                "écoute 30 s : meilleur score %.2f, %lu inférences, moy %lu us, "
-               "max %lu us",
+               "max %lu us, micro crête %d dBFS moyen %d dBFS",
                static_cast<double>(st.best), (unsigned long)st.inferences,
-               (unsigned long)st.avg_us, (unsigned long)st.max_us);
+               (unsigned long)st.avg_us, (unsigned long)st.max_us,
+               ww_level.peak_dbfs(), ww_level.rms_dbfs());
+      ww_level = voice_logic::Level();
       ww_stats_at = now + kAudioStatsUs;
     }
     if (m.wants_audio() && stats_at != 0 && now >= stats_at) {
@@ -279,6 +282,7 @@ void mic_task(void *) {
       bool heard = false;
       if (m.wants_detection()) {
         heard = wake_word::process(pcm, kChunkSamples);
+        ww_level.add(pcm, kChunkSamples);
         // Son brut du micro, celui que reçoit le modèle.
         ww_capture::feed(pcm, kChunkSamples, heard ? 1.0f : wake_word::score());
       }
