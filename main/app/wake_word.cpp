@@ -81,6 +81,10 @@ struct Engine {
   FrontendState frontend{};
   bool frontend_ok = false;
   std::unique_ptr<ww_logic::Detector> detector;
+  // Gain avant le modèle seulement ; gardé d'une écoute à l'autre (il suit le
+  // niveau de la pièce, le remettre à 1 ferait rater le premier mot).
+  ww_logic::Agc agc;
+  int16_t scratch[512];
   Stats stats{};
   uint64_t sum_us = 0;
 };
@@ -182,6 +186,54 @@ bool check_tensors(Engine &e) {
   return true;
 }
 
+// Échantillons après gain -> features -> inférences. true = mot détecté.
+bool feed(Engine &e, const int16_t *pcm, size_t n) {
+  bool detected = false;
+  while (n > 0) {
+    size_t used = 0;
+    const FrontendOutput o = FrontendProcessSamples(&e.frontend, pcm, n, &used);
+    pcm += used;
+    n -= used;
+    if (o.size != kFeatures) {
+      if (used == 0) {
+        break; // ne devrait pas arriver : le frontend consomme toujours
+      }
+      continue;
+    }
+    int8_t *dst = e.in->data.int8 + e.filled * kFeatures;
+    for (uint32_t i = 0; i < kFeatures; i++) {
+      dst[i] = ww_logic::quantize(o.values[i], e.in->params.scale,
+                                  e.in->params.zero_point);
+    }
+    if (++e.filled < e.stride) {
+      continue;
+    }
+    e.filled = 0;
+    const int64_t t0 = esp_timer_get_time();
+    if (e.interp->Invoke() != kTfLiteOk) {
+      continue;
+    }
+    const uint32_t us = static_cast<uint32_t>(esp_timer_get_time() - t0);
+    e.stats.inferences++;
+    e.sum_us += us;
+    if (us > e.stats.max_us) {
+      e.stats.max_us = us;
+    }
+    const float p = ww_logic::dequantize(
+        e.out->data.uint8[0], e.out->params.scale, e.out->params.zero_point);
+    const bool hit = e.detector->push(p);
+    if (e.detector->last_mean() > e.stats.best) {
+      e.stats.best = e.detector->last_mean();
+    }
+    if (hit) {
+      ESP_LOGI(TAG, "\"%s\" détecté (score %.2f)", e.manifest.wake_word,
+               static_cast<double>(e.detector->last_mean()));
+      detected = true;
+    }
+  }
+  return detected;
+}
+
 } // namespace
 
 bool init() {
@@ -244,51 +296,21 @@ void reset() {
   s_e->detector->reset();
 }
 
-bool process(const int16_t *pcm, size_t n) {
+bool process(const int16_t *in, size_t total) {
   if (s_e == nullptr) {
     return false;
   }
   Engine &e = *s_e;
   bool detected = false;
-  while (n > 0) {
-    size_t used = 0;
-    const FrontendOutput o = FrontendProcessSamples(&e.frontend, pcm, n, &used);
-    pcm += used;
-    n -= used;
-    if (o.size != kFeatures) {
-      if (used == 0) {
-        break; // ne devrait pas arriver : le frontend consomme toujours
-      }
-      continue;
-    }
-    int8_t *dst = e.in->data.int8 + e.filled * kFeatures;
-    for (uint32_t i = 0; i < kFeatures; i++) {
-      dst[i] = ww_logic::quantize(o.values[i], e.in->params.scale,
-                                  e.in->params.zero_point);
-    }
-    if (++e.filled < e.stride) {
-      continue;
-    }
-    e.filled = 0;
-    const int64_t t0 = esp_timer_get_time();
-    if (e.interp->Invoke() != kTfLiteOk) {
-      continue;
-    }
-    const uint32_t us = static_cast<uint32_t>(esp_timer_get_time() - t0);
-    e.stats.inferences++;
-    e.sum_us += us;
-    if (us > e.stats.max_us) {
-      e.stats.max_us = us;
-    }
-    const float p = ww_logic::dequantize(
-        e.out->data.uint8[0], e.out->params.scale, e.out->params.zero_point);
-    const bool hit = e.detector->push(p);
-    if (e.detector->last_mean() > e.stats.best) {
-      e.stats.best = e.detector->last_mean();
-    }
-    if (hit) {
-      ESP_LOGI(TAG, "\"%s\" détecté (score %.2f)", e.manifest.wake_word,
-               static_cast<double>(e.detector->last_mean()));
+  while (total > 0) {
+    size_t n = total < sizeof e.scratch / sizeof e.scratch[0]
+                   ? total
+                   : sizeof e.scratch / sizeof e.scratch[0];
+    memcpy(e.scratch, in, n * sizeof *in);
+    in += n;
+    total -= n;
+    e.agc.process(e.scratch, n);
+    if (feed(e, e.scratch, n)) {
       detected = true;
     }
   }
