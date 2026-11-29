@@ -55,11 +55,18 @@ add_library(cjson_host STATIC "${cjson_SOURCE_DIR}/cJSON.c")
 target_include_directories(cjson_host PUBLIC "${cjson_SOURCE_DIR}")
 
 # --- Microfrontend de microWakeWord ------------------------------------------
-# Le composant géré (esp-micro-speech-features, Apache-2.0) est du C pur : ses
-# sources sont compilées telles quelles pour le host, comme cJSON, dans une
-# cible C séparée qui échappe au force-include C++ de `tests`. Il faut avoir
-# résolu les dépendances du projet ESP-IDF une fois (managed_components/).
-set(MSF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../managed_components/esphome__esp-micro-speech-features")
+# Même bibliothèque que le composant géré esphome/esp-micro-speech-features
+# 1.2.3 (Apache-2.0), récupérée à son commit exact : managed_components/ n'est
+# pas versionné, la CI n'en a pas. Du C pur, compilé dans une cible C séparée
+# qui échappe au force-include C++ de `tests`, comme cJSON.
+FetchContent_Declare(
+  micro_speech_features
+  GIT_REPOSITORY https://github.com/esphome-libs/esp-micro-speech-features.git
+  GIT_TAG        351c4c69530f5a802da5433581c4863afadf0a00
+  SOURCE_SUBDIR  cmake-build-disabled
+)
+FetchContent_MakeAvailable(micro_speech_features)
+set(MSF_DIR "${micro_speech_features_SOURCE_DIR}")
 file(GLOB MSF_SRCS "${MSF_DIR}/src/*.c")
 add_library(msf_host STATIC ${MSF_SRCS})
 target_include_directories(msf_host PUBLIC "${MSF_DIR}/include" PRIVATE "${MSF_DIR}/src")
