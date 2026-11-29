@@ -90,7 +90,7 @@ Action Machine::tick(bool enabled, bool subscribed, bool audio_free,
     set_fb(Fb::kHidden, "");
   }
   if (!enabled) {
-    const bool was_run = wants_wide();
+    const bool was_run = run_open();
     state_ = State::kOff;
     free_ = false;
     fails_ = 0;
@@ -107,9 +107,12 @@ Action Machine::tick(bool enabled, bool subscribed, bool audio_free,
     return Action::kNone;
   }
   if (!subscribed || !audio_free) {
-    if (wants_wide()) {
+    if (run_open()) {
       to_idle(now_us);
       return Action::kStop;
+    }
+    if (state_ == State::kListening) {
+      to_idle(now_us); // aucun run côté HA : rien à arrêter
     }
     return Action::kNone;
   }
@@ -119,11 +122,25 @@ Action Machine::tick(bool enabled, bool subscribed, bool audio_free,
   }
   if (state_ == State::kIdle && now_us - free_since_ >= kFreeHoldUs &&
       now_us >= retry_at_) {
+    if (local_) {
+      state_ = State::kListening;
+      return Action::kNone;
+    }
     state_ = State::kStarting;
     start_deadline_ = now_us + kStartTimeoutUs;
     return Action::kStart;
   }
   return Action::kNone;
+}
+
+Action Machine::on_wake_word(int64_t now_us) {
+  if (!local_ || state_ != State::kListening) {
+    return Action::kNone;
+  }
+  state_ = State::kStarting;
+  start_deadline_ = now_us + kStartTimeoutUs;
+  set_fb(Fb::kListening, "");
+  return Action::kStart;
 }
 
 void Machine::on_response(bool ok, int64_t now_us) {
@@ -132,6 +149,9 @@ void Machine::on_response(bool ok, int64_t now_us) {
   }
   if (ok) {
     state_ = State::kStreaming;
+    if (local_) {
+      fails_ = 0; // en local, pas de WAKE_WORD_END : l'acceptation en tient lieu
+    }
   } else {
     to_idle(now_us + backoff(kRetryUs));
   }
@@ -158,7 +178,7 @@ void Machine::on_event(const esphome_voice::EventMsg &ev, int64_t now_us) {
     }
     break;
   case Event::kRunEnd:
-    if (wants_wide()) {
+    if (run_open()) {
       to_idle(now_us);
     }
     if (fb_ != Fb::kHidden) {
@@ -175,16 +195,17 @@ void Machine::on_event(const esphome_voice::EventMsg &ev, int64_t now_us) {
     // Relance différée, sans retour à l'écran : rien d'anormal pour
     // l'utilisateur.
     if (strcmp(ev.code, "no_wake_word") == 0) {
-      if (wants_wide()) {
+      if (run_open()) {
         to_idle(now_us + backoff(kErrorRetryUs));
       }
       break;
     }
-    if (fatal(ev.code)) {
+    // Wake word de HA absent : sans objet quand la tablette détecte elle-même.
+    if (!local_ && fatal(ev.code)) {
       state_ = State::kHalted;
       break;
     }
-    if (wants_wide()) {
+    if (run_open()) {
       to_idle(now_us + backoff(kErrorRetryUs));
     }
     set_fb(Fb::kError, ev.message);

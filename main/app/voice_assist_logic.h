@@ -18,6 +18,7 @@ namespace voice_logic {
 enum class State : uint8_t {
   kOff,       // désactivé par l'utilisateur
   kIdle,      // en attente : voie libre, abonnement HA, délai de reprise
+  kListening, // mode local : le modèle de la tablette écoute, rien ne part
   kStarting,  // VoiceAssistantRequest envoyée, réponse attendue
   kStreaming, // micro envoyé à HA (wake word puis STT)
   kAwaiting,  // STT terminé, attente de RUN_END (plus d'audio)
@@ -60,6 +61,11 @@ public:
   // Appelée périodiquement par la tâche micro. `audio_free` : rien d'autre
   // n'utilise le codec (sonnerie, appel, caméra, OTA).
   Action tick(bool enabled, bool subscribed, bool audio_free, int64_t now_us);
+  // Mode local : le wake word est détecté sur la tablette (app/wake_word).
+  // Sans modèle chargé, mode HA : micro en continu, wake word chez HA.
+  void set_local(bool local) { local_ = local; }
+  // Le modèle local a entendu le mot : kStart depuis kListening, sinon rien.
+  Action on_wake_word(int64_t now_us);
   // VoiceAssistantResponse : ok = pas d'erreur et audio par l'API (port 0).
   void on_response(bool ok, int64_t now_us);
   void on_event(const esphome_voice::EventMsg &ev, int64_t now_us);
@@ -68,10 +74,18 @@ public:
 
   [[nodiscard]] State state() const { return state_; }
   [[nodiscard]] bool wants_audio() const { return state_ == State::kStreaming; }
-  // Codec à 16 kHz voulu (un run est ouvert).
-  [[nodiscard]] bool wants_wide() const {
+  // Un run existe côté HA (demandé ou ouvert) : le quitter exige un stop.
+  [[nodiscard]] bool run_open() const {
     return state_ == State::kStarting || state_ == State::kStreaming ||
            state_ == State::kAwaiting;
+  }
+  // Codec à 16 kHz voulu : run ouvert, ou écoute locale.
+  [[nodiscard]] bool wants_wide() const {
+    return run_open() || state_ == State::kListening;
+  }
+  // Le micro doit passer par le modèle local.
+  [[nodiscard]] bool wants_detection() const {
+    return state_ == State::kListening;
   }
   [[nodiscard]] Fb feedback() const { return fb_; }
   [[nodiscard]] const char *fb_text() const { return fb_text_; }
@@ -95,6 +109,7 @@ private:
   bool fb_hide_armed_ = false;
   int64_t fb_hide_at_ = 0;
   uint8_t fails_ = 0; // échecs consécutifs ; remis à 0 par un wake word entendu
+  bool local_ = false;
 };
 
 } // namespace voice_logic

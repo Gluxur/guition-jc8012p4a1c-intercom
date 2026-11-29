@@ -304,6 +304,131 @@ TEST(VoiceLogic, WakeWordResetsBackoff) {
             Action::kStart);
 }
 
+// --- Wake word détecté sur la tablette (mode local) --------------------------
+
+// Libre et abonné depuis t=0, après le délai : écoute locale à 1 s.
+Machine listening(int64_t *now) {
+  Machine m;
+  m.set_local(true);
+  EXPECT_EQ(m.tick(true, true, true, 0), Action::kNone);
+  *now = voice_logic::kFreeHoldUs;
+  EXPECT_EQ(m.tick(true, true, true, *now), Action::kNone);
+  EXPECT_EQ(m.state(), State::kListening);
+  return m;
+}
+
+TEST(VoiceLogicLocal, ListensWithoutAskingHa) {
+  int64_t now;
+  Machine m = listening(&now);
+  EXPECT_TRUE(m.wants_wide());       // codec à 16 kHz pour le modèle
+  EXPECT_TRUE(m.wants_detection());
+  EXPECT_FALSE(m.wants_audio());     // rien ne part vers HA
+  EXPECT_FALSE(m.run_open());
+  EXPECT_EQ(m.tick(true, true, true, now + 10 * kSec), Action::kNone);
+}
+
+TEST(VoiceLogicLocal, NotBeforeFreeHold) {
+  Machine m;
+  m.set_local(true);
+  m.tick(true, true, true, 0);
+  m.tick(true, true, true, voice_logic::kFreeHoldUs - 1);
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_FALSE(m.wants_detection());
+}
+
+TEST(VoiceLogicLocal, WakeWordStartsRun) {
+  int64_t now;
+  Machine m = listening(&now);
+  EXPECT_EQ(m.on_wake_word(now), Action::kStart);
+  EXPECT_EQ(m.state(), State::kStarting);
+  EXPECT_FALSE(m.wants_detection());
+  EXPECT_TRUE(m.run_open());
+  EXPECT_EQ(m.feedback(), Fb::kListening);
+  m.on_response(true, now);
+  EXPECT_EQ(m.state(), State::kStreaming);
+  EXPECT_TRUE(m.wants_audio());
+}
+
+TEST(VoiceLogicLocal, WakeWordIgnoredOutsideListening) {
+  Machine m;
+  m.set_local(true);
+  EXPECT_EQ(m.on_wake_word(0), Action::kNone);
+  int64_t now;
+  Machine s = listening(&now);
+  s.on_wake_word(now);
+  EXPECT_EQ(s.on_wake_word(now), Action::kNone); // déjà en démarrage
+  EXPECT_EQ(s.state(), State::kStarting);
+}
+
+TEST(VoiceLogicLocal, BackToListeningAfterRunEnd) {
+  int64_t now;
+  Machine m = listening(&now);
+  m.on_wake_word(now);
+  m.on_response(true, now);
+  m.on_event(ev(Event::kSttEnd, "allume la lumière"), now);
+  m.on_event(ev(Event::kRunEnd), now);
+  EXPECT_FALSE(m.run_open());
+  EXPECT_EQ(m.tick(true, true, true, now), Action::kNone);
+  EXPECT_EQ(m.state(), State::kListening);
+}
+
+TEST(VoiceLogicLocal, RingtoneWhileListeningSendsNoStop) {
+  // Aucun run n'existe côté HA : une requête d'arrêt serait parasite.
+  int64_t now;
+  Machine m = listening(&now);
+  EXPECT_EQ(m.tick(true, true, false, now + 1), Action::kNone);
+  EXPECT_EQ(m.state(), State::kIdle);
+  EXPECT_FALSE(m.wants_wide());
+}
+
+TEST(VoiceLogicLocal, DisableWhileListeningSendsNoStop) {
+  int64_t now;
+  Machine m = listening(&now);
+  EXPECT_EQ(m.tick(false, true, true, now + 1), Action::kNone);
+  EXPECT_EQ(m.state(), State::kOff);
+}
+
+TEST(VoiceLogicLocal, RingtoneDuringRunStops) {
+  int64_t now;
+  Machine m = listening(&now);
+  m.on_wake_word(now);
+  m.on_response(true, now);
+  EXPECT_EQ(m.tick(true, true, false, now + 1), Action::kStop);
+  EXPECT_EQ(m.state(), State::kIdle);
+}
+
+TEST(VoiceLogicLocal, RefusedRunWaitsBeforeListening) {
+  int64_t now;
+  Machine m = listening(&now);
+  m.on_wake_word(now);
+  m.on_response(false, now);
+  EXPECT_EQ(m.state(), State::kIdle);
+  m.tick(true, true, true, now + 1);
+  EXPECT_EQ(m.state(), State::kIdle);
+  m.tick(true, true, true, now + 2 * voice_logic::kRetryUs + 1);
+  EXPECT_EQ(m.state(), State::kListening);
+}
+
+TEST(VoiceLogicLocal, StartTimeoutReturnsToIdle) {
+  int64_t now;
+  Machine m = listening(&now);
+  m.on_wake_word(now);
+  EXPECT_EQ(m.tick(true, true, true, now + voice_logic::kStartTimeoutUs),
+            Action::kStop);
+  EXPECT_EQ(m.state(), State::kIdle);
+}
+
+TEST(VoiceLogicLocal, NoWakeWordStateIsIgnored) {
+  // « wake-provider-missing » ne concerne que le wake word de HA : en local
+  // la tablette n'en a pas besoin, pas d'arrêt définitif.
+  int64_t now;
+  Machine m = listening(&now);
+  m.on_wake_word(now);
+  m.on_response(true, now);
+  m.on_event(ev(Event::kError, "", "wake-provider-missing", "x"), now);
+  EXPECT_NE(m.state(), State::kHalted);
+}
+
 } // namespace
 
 // Niveau du micro (bilan 30 s). dBFS = 20 log10(x / 32768), arrondi à l'entier.
