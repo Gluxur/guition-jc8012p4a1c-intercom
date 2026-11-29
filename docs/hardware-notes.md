@@ -91,6 +91,11 @@ the go2rtc stream.
 - **L2 cache line must stay 64 B.** `CONFIG_CACHE_L2_CACHE_LINE_128B` speeds up
   JPEG decoding, but esp_hosted hard-codes a 64-byte DMA alignment: the SDIO
   link corrupts and the board reboots on "Failed to send data".
+- **SDIO clock at 20 MHz, not the default 40.** On 2026-11-29, with the voice
+  assistant streaming the mic continuously, the board reset every 1–2 h on
+  `sdmmc_send_cmd returned 0x107` (timeout) → `Unrecoverable host sdio state`
+  → esp_hosted restarts the host (caught by `last_words`). Cache line was
+  already 64 B. 20 MHz still leaves ~10 MB/s of bus for ~1.2 MB/s of MJPEG.
 - **Do not pin lwIP's `tcpip` task to core 1.** Measured strictly worse: the
   `mjpeg` drain (core 0) and `tcpip` wake each other on every packet; splitting
   them turns every `recv()` into a cross-core round trip.
