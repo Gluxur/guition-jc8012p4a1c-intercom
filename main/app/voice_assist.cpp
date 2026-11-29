@@ -7,6 +7,7 @@
 #include "app/camera_session.h"
 #include "app/mic_session.h"
 #include "app/wake_word.h"
+#include "app/ww_capture.h"
 #include "bsp.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -275,8 +276,13 @@ void mic_task(void *) {
       continue;
     }
     if (local) {
-      if (m.wants_detection() && wake_word::process(pcm, kChunkSamples) &&
-          m.on_wake_word(now) == voice_logic::Action::kStart) {
+      bool heard = false;
+      if (m.wants_detection()) {
+        heard = wake_word::process(pcm, kChunkSamples);
+        // Son brut (avant le gain du wake word) : ce que le micro donne.
+        ww_capture::feed(pcm, kChunkSamples, heard ? 1.0f : wake_word::score());
+      }
+      if (heard && m.on_wake_word(now) == voice_logic::Action::kStart) {
         ESP_LOGI(TAG, "wake word local, démarrage d'un run");
         wake_screen();
         pending.clear();
@@ -320,6 +326,7 @@ bool init() {
   // Après le montage de la carte SD (modèle de remplacement éventuel). Échec
   // = mode HA : micro en continu, wake word chez HA, comme avant.
   if (wake_word::init()) {
+    (void)ww_capture::init(); // diagnostic : son échec n'empêche rien
     s_pending = static_cast<int16_t *>(heap_caps_malloc(
         kPendingSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
     if (s_pending == nullptr) {

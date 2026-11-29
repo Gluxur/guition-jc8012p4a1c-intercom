@@ -23,6 +23,7 @@ idf_component_register(
          "app/wake_word.cpp"
          "app/wake_word_frontend.cpp"
          "app/wake_word_logic.cpp"
+         "app/ww_capture.cpp"
          "ui/gate_style.cpp"
          "ui/ui.cpp"
          "ui/ui_agenda.cpp"

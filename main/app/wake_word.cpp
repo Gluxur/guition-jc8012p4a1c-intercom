@@ -317,6 +317,8 @@ bool process(const int16_t *in, size_t total) {
   return detected;
 }
 
+float score() { return s_e != nullptr ? s_e->detector->last_mean() : 0.0f; }
+
 Stats take_stats() {
   if (s_e == nullptr) {
     return {};

@@ -32,6 +32,10 @@ void reset();
 // 16 kHz mono. true = mot détecté dans ces échantillons.
 bool process(const int16_t *pcm, size_t n);
 
+// Moyenne de fenêtre de la dernière inférence (0 tant que la fenêtre n'est
+// pas pleine) : diagnostic (app/ww_capture).
+[[nodiscard]] float score();
+
 struct Stats {
   float best;          // meilleure moyenne de fenêtre depuis le dernier relevé
   uint32_t inferences; // nombre d'inférences
