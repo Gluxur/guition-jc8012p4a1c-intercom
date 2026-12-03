@@ -257,8 +257,9 @@ removed the continuous Wi-Fi load.
      speech-to-text. To use another word, copy a microWakeWord v2 model and
      its manifest to the SD card as `/sdcard/wakeword/model.tflite` and
      `/sdcard/wakeword/model.json` (10 ms feature step) and reboot; the boot
-     log says which model loaded (`ww: modèle …`). openWakeWord in HA is only
-     used if the tablet cannot load any model.
+     log says which model loaded (`ww: modèle de la carte SD : "…"` or
+     `ww: modèle intégré : "…"`). openWakeWord in HA is only used if the
+     tablet cannot load any model.
    - **Speech-to-text**: Speech-to-Phrase for a fixed set of commands (fast,
      French, cannot invent sentences), Whisper for free sentences. Small
      Whisper models (`auto` on a CPU VM) hallucinate French sentences from
@@ -279,17 +280,36 @@ removed the continuous Wi-Fi load.
      (`je vais me coucher`) whose action activates the scene.
 
 Troubleshooting from the board logs (tags `ww` and `voice`), in the order of
-a good run: `ww: "Alexa" prêt` (boot) → `Home Assistant abonné` → (every 30 s)
-`écoute 30 s : meilleur score S, N inférences, moy X us, max Y us` →
+a good run: `ww: "Alexa" prêt : seuil 0.70, fenêtre 5, …` (boot) →
+`Home Assistant abonné` → (every 30 s) `écoute 30 s : meilleur score S,
+N inférences, moy X us, max Y us, micro crête P dBFS moyen M dBFS` →
 `ww: "Alexa" détecté (score S)` → `wake word local, démarrage d'un run` →
 `pipeline accepté, envoi du micro` → `compris : "..."` → `réponse : "..."` →
 `fin du run`. A best score that stays near 0 while you say the word means the
-model does not hear you (mic gain, distance); scores above 0.9 trigger. About 940 frames per
-30 s is the full stream; lost frames mean the socket was not writable (weak
-Wi-Fi). HA side, *Settings → Voice assistants → pipeline → ⋮ → Debug* lists
-each run with its audio. An `erreur HA wake-provider-missing` means
-the pipeline has no wake word engine: the tablet stops retrying until the
-switch is toggled or HA reconnects. Each codec switch logs
+model does not hear you (mic gain, distance); a mean above 0.7 over the last
+5 scores triggers (`probability_cutoff` in `main/models/alexa.json`, lowered
+from the upstream 0.9: after background noise the "Alexa" scores stayed just
+under 0.9 and the word was missed). The `micro crête` level tells a quiet
+mic apart from a model that hears but does not recognise.
+
+Missed words can be replayed offline: with an SD card in, the tablet keeps
+the raw microphone around any window score ≥ 0.4, or any peak above
+−21 dBFS (speech close to the tablet), 2 s before and 1 s after, and writes
+it to `/sdcard/wakeword/cap_<n>_<score>[_niv].raw` (16 kHz s16le mono; `_niv`
+= triggered by the level; log tag `ww_cap`). At most 30 per boot, 20 s apart;
+`<n>` restarts at 00 on each boot and overwrites older files of the same
+name. Feed a capture to pymicro-wakeword with the same model: a high score
+there and a low one on the tablet points at the tablet's processing, a low
+score in both at the sound itself.
+
+While streaming to HA, the `audio 30 s : N trames envoyées, L perdues, …`
+line shows about 940 frames for a full 30 s; lost frames mean the socket was
+not writable (weak Wi-Fi). HA side, *Settings → Voice assistants → pipeline →
+⋮ → Debug* lists each run with its audio. Only when no local model loaded
+(`wake word local indisponible : wake word de Home Assistant`), an
+`erreur HA wake-provider-missing` means the pipeline has no wake word engine
+either: the tablet stops retrying until the switch is toggled or HA
+reconnects. Each codec switch logs
 `codec 16000 Hz en N us`; the switch back to 8000 Hz happens on the ring path
 and must stay under 50 ms.
 

@@ -25,7 +25,7 @@ constexpr uint32_t kRate = 16000;
 constexpr size_t kPreSamples = 2 * kRate;
 constexpr size_t kPostSamples = kRate;
 constexpr size_t kTotal = kPreSamples + kPostSamples;
-// Sous le seuil de 0,9 mais nettement au-dessus du bruit de la pièce
+// Sous le seuil de détection (alexa.json) mais nettement au-dessus du bruit de la pièce
 // (meilleurs scores TV/silence relevés : 0,00-0,27).
 constexpr float kTrigger = 0.4f;
 // Ou dès qu'on parle près de la tablette (crête > -21 dBFS) : les « Alexa »
