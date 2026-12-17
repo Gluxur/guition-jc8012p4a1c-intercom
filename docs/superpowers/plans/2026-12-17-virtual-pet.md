@@ -307,7 +307,7 @@ Expected: FAIL (`pet_anim.h` missing).
   ```
 
 - [ ] **Step 1: Failing on-target test** — `decode_frame` on the vector: returns true, pixel (320,320) as RGB565 is within ±1 per channel of `0xF800`; with `video_mjpeg` streaming probe forced true it returns false.
-- [ ] **Step 2: Implement** (same `jpeg_decoder_process` as `render_still`, `rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_RGB`; LVGL wants RGB, the panel path uses BGR). The Unity test stays for a later USB run; it is not run now.
+- [ ] **Step 2: Implement** (same `jpeg_decoder_process` as `render_still`, `rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_RGB`; LVGL wants RGB, the panel path uses BGR). The Unity test stays for a later USB run; it is not run now. **Deviation (as built):** the order is BGR, not RGB (checked on the tablet with the red test pack). The Unity test is written but not linked: `video_mjpeg.cpp` depends on firmware modules that `test_apps` cannot link. It needs the decode extracted into a module without app dependencies (see the file header). Colours are covered by Step 3 on target.
 - [ ] **Step 3: Check colours on target through Task 9** — a test pack `out/pets/test/` (pet `test`, every mood = 30 frames of solid `#ff0000`, made by `build.js --test-pack`) shown on the page; screenshot shows red, not blue (a BGR mix-up swaps them).
 - [ ] **Step 4: Commit** — `feat(pet): decode JPEG frames into a buffer`
 
@@ -382,7 +382,7 @@ Behaviour: layout on 1280×800 — character 640×640 at left (x 64, y 80), righ
 - Modify: `templates.yaml` (new trigger-based block; the config has no `packages/`)
 - Create: `doc/pet-mood-cases.json` (house cases)
 
-- [ ] **Step 1:** List the real entity ids from HA (Developer Tools → States, or the HA MCP): covers `cover.home_io_control_t3_porte_de_garage`, `cover.home_io_control_t3_portail`; smoke `binary_sensor.smoke_detector_*`; Klereo `sensor.klereo_pool_bridge_*`; washing machine `sensor.lave_linge_*`; ECS `sensor.conso_ecs_moyenne_journaliere`; `sensor.home_io_control_t3_temperature_etage`; lights from the existing automations; holiday mode; the tablet's own entities (missed calls, DND, firmware update, Wi-Fi strength, presence); weather and calendar entities set on the tablet; `sun.sun`. Write the list at the top of the block as a comment.
+- [ ] **Step 1:** List the real entity ids from HA (Developer Tools → States, or the HA MCP): garage door and gate covers, smoke detectors, pool, washing machine, hot water, upstairs temperature, lights from the existing automations, holiday mode, the tablet's own entities (missed calls, DND, firmware update, Wi-Fi strength, presence), weather and calendar entities set on the tablet, `sun.sun`. Write the list at the top of the block as a comment (in home-assistant-config only: this repo is public).
 - [ ] **Step 2:** Write house cases (same shape as Task 12) for every one of the 40 moods; run `python D:/HomeAssistant/esp32-p4-video-intercom/test/ha_templates/check_pet_mood.py templates.yaml doc/pet-mood-cases.json` → FAIL.
 - [ ] **Step 3:** Write the sensor. Run → PASS.
 - [ ] **Step 4:** Commit on `feat/pet-mood` (`feat: pet mood sensor for the intercom`), push only when the user says so; the user pulls it into HA. Then live check: open the garage 6 min → tablet shivers; Developer Tools template preview for the rest.

@@ -1,7 +1,7 @@
 # Envoie un pack généré (out/pets/<id>/*) vers la carte SD de la tablette par
 # le serveur de fichiers (/api/up crée les dossiers manquants), puis liste le
 # dossier distant pour contrôle.
-#   pwsh tools/pet_gen/upload.ps1 -Ip 192.168.1.158 -Pet bloup [-Out out]
+#   pwsh tools/pet_gen/upload.ps1 -Ip <ip> -Pet bloup [-Out out]
 param(
   [Parameter(Mandatory)] [string]$Ip,
   [Parameter(Mandatory)] [string]$Pet,

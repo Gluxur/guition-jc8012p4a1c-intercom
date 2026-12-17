@@ -10,3 +10,7 @@ sdkconfig.old
 .serena/
 .superpowers/
 *.log
+
+# Python
+__pycache__/
+*.pyc

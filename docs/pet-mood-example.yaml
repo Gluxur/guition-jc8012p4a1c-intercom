@@ -1,7 +1,7 @@
 # Exemple générique : capteur d'humeur de l'animal virtuel, à adapter à ta maison.
 #
 # À coller dans configuration.yaml / templates.yaml (clé `template:`), puis
-# renseigner `sensor.pet_mood` dans l'entité « Entité humeur » de la page
+# renseigner `sensor.pet_mood` dans l'entité « Entité humeur animal » de la page
 # appareil HA de la tablette.
 #
 # Tous les entity_id ci-dessous sont des PLACEHOLDERS : remplace-les par les
@@ -91,7 +91,7 @@ template:
           ('shush', is_state('switch.tablet_do_not_disturb', 'on'), '', 'ne pas déranger'),
           ('building', is_state('update.tablet_firmware', 'on') and state_attr('update.tablet_firmware', 'in_progress') == true, '', 'mise à jour en cours'),
 
-          ('shiver', (is_state('cover.garage_door', 'open') and (now() - states['cover.garage_door'].last_changed).total_seconds() > 300) or (is_state('cover.gate', 'open') and (now() - states['cover.gate'].last_changed).total_seconds() > 300), 'J\'ai froid…', 'garage ou portail ouvert'),
+          ('shiver', (is_state('cover.garage_door', 'open') and (now() - states['cover.garage_door'].last_changed).total_seconds() > 300) or (is_state('cover.gate', 'open') and (now() - states['cover.gate'].last_changed).total_seconds() > 300), 'J\'ai froid...', 'garage ou portail ouvert'),
           ('sick', is_state('light.hallway', 'on') and (now() - states['light.hallway'].last_changed).total_seconds() > 7200, '', 'lumière restée allumée'),
           ('tired', is_state('binary_sensor.smoke_detector_battery_low', 'on'), '', 'pile du détecteur de fumée'),
           ('impatient', is_state('binary_sensor.washing_machine_done', 'on'), '', 'machine à laver à vider'),

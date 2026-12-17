@@ -128,7 +128,7 @@ the file server, `/api/up?path=/sdcard/pets/<pet_id>/<file>`) and pick the
 character on the Settings page.
 
 The character's mood comes from **one** Home Assistant entity, `sensor.pet_mood`
-by default; change it in the "Entité humeur" field of the device page in HA. Its
+by default; change it in the "Entité humeur animal" ("Pet mood entity" in English) field of the device page in HA. Its
 state is a mood id, with optional `message` and `reason` attributes. Anything
 unknown (or `unavailable`) shows `content`. To build the sensor, start from
 [pet-mood-example.yaml](pet-mood-example.yaml) and replace the placeholder
