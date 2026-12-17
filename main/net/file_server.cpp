@@ -173,6 +173,16 @@ esp_err_t h_up(httpd_req_t *req) {
   if (!query_path(req, "path", path, sizeof(path)))
     return ESP_OK;
 
+  // Crée les dossiers manquants : un pack /sdcard/pets/<id>/ se pose fichier
+  // par fichier, sans étape « mkdir » séparée. EEXIST est le cas normal.
+  for (char *p = path + strlen(cfg::sd::kMountPoint) + 1; *p; ++p) {
+    if (*p == '/') {
+      *p = '\0';
+      mkdir(path, 0775);
+      *p = '/';
+    }
+  }
+
   std::unique_ptr<FILE, FileCloser> f(fopen(path, "wb"));
   if (!f) {
     httpd_resp_set_status(req, "500 Internal Server Error");

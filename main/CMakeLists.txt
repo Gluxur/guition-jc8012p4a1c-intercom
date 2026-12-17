@@ -15,6 +15,8 @@ idf_component_register(
          "app/pet.cpp"
          "app/pet_anim.cpp"
          "app/pet_mood.cpp"
+         "app/pet_pack.cpp"
+         "app/pet_pack_parse.cpp"
          "app/gate.cpp"
          "app/gate_logic.cpp"
          "app/ha_entity_id.cpp"

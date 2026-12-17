@@ -126,6 +126,8 @@ inline constexpr int kPresenceKeep = 100;
 // Captures d'écran pour la documentation (app/screenshot), écrasées à chaque
 // tour : <langue>_<page>.bmp, ~2 Mo chacune.
 inline constexpr const char *kScreenshotDir = "/sdcard/shots";
+// Packs d'animation du compagnon : <id>/pet.json + <id>/<humeur>.anim.
+inline constexpr const char *kPetsDir = "/sdcard/pets";
 // Ring PSRAM : doit absorber la rafale de logs du boot, produite avant que
 // l'heure SNTP soit connue et donc avant l'ouverture du fichier daté.
 inline constexpr int kRingBytes = 32768;

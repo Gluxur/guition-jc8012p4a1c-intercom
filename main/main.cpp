@@ -17,6 +17,7 @@
 #include "app/camera_session.h"
 #include "app/ha_api.h"
 #include "app/mic_session.h"
+#include "app/pet_pack.h"
 #include "app/presence.h"
 #include "app/screenshot.h"
 #include "app/voice_assist.h"
@@ -357,6 +358,10 @@ extern "C" void app_main(void) {
   // Après le montage de la carte : crée /sdcard/calls et relit le compteur
   // d'appels manqués. Avant camera_session/mic_session, qui l'appellent.
   call_history::init({camera_session::active, camera_session::stop});
+
+  // Packs d'animation du compagnon (SD) : tâche de chargement, sans IO tant
+  // que personne ne demande d'animation.
+  pet_pack::init();
 
   // Sonnerie personnalisée : /sdcard/ring.wav préchargée en PSRAM. L'ordre est
   // contraignant — cet appel doit rester AVANT audio_pipeline::init(), qui crée
