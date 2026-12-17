@@ -102,6 +102,7 @@ add_executable(tests
   test_gcal_parse.cpp
   test_motion_detect.cpp
   test_pet_anim.cpp
+  test_pet_mood.cpp
   test_premul_blend.cpp
   test_ota_image_check.cpp
   test_weather_parse.cpp
@@ -129,6 +130,7 @@ add_executable(tests
   "${APP_DIR}/app/ha_entity_id.cpp"
   "${APP_DIR}/app/motion_detect.cpp"
   "${APP_DIR}/app/pet_anim.cpp"
+  "${APP_DIR}/app/pet_mood.cpp"
   "${APP_DIR}/media/g711.cpp"
   "${APP_DIR}/media/half_duplex.cpp"
   "${APP_DIR}/media/ringtone.cpp"

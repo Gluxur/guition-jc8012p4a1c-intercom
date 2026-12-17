@@ -13,6 +13,7 @@ idf_component_register(
          "app/mic_session.cpp"
          "app/motion_detect.cpp"
          "app/pet_anim.cpp"
+         "app/pet_mood.cpp"
          "app/gate.cpp"
          "app/gate_logic.cpp"
          "app/ha_entity_id.cpp"
