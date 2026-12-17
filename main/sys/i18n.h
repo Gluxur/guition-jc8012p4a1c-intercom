@@ -153,6 +153,8 @@ enum class Str : uint16_t {
   kSettingsRingVolume,
   kSettingsRingFile,
   kSettingsEcho,
+  kSettingsPet,
+  kSettingsPetNone,
   kSettingsTheme,
   kSettingsLanguage,
   kSettingsFileServer,

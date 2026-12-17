@@ -166,15 +166,19 @@ void loader_task(void *) {
         continue;
       }
 
-      if (!req.id[0]) {
+      Loaded res{};
+      res.mood = req.mood;
+      // Id vide OU périmé (pack retiré de la carte depuis le choix enregistré
+      // dans Configuration) : premier pack de la carte, sinon la page afficherait
+      // « aucun pack » alors que la carte en contient.
+      bool ok = req.id[0] && read_meta(req.id, &res.meta);
+      if (!ok && !camera_session::active()) {
         Entry pets[kMaxPets];
         if (list(pets, kMaxPets) > 0) {
           snprintf(req.id, sizeof req.id, "%s", pets[0].id);
+          ok = read_meta(req.id, &res.meta);
         }
       }
-      Loaded res{};
-      res.mood = req.mood;
-      bool ok = req.id[0] && read_meta(req.id, &res.meta);
       if (ok) {
         ok = !camera_session::active() && load_one(req.id, pet_mood::kIds[req.mood], &res);
         if (!ok && req.mood != pet_mood::kContent && !camera_session::active()) {

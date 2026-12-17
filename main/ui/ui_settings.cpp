@@ -1,5 +1,7 @@
 #include "ui_settings.h"
 
+#include "app/camera_session.h"
+#include "app/pet_pack.h"
 #include "bsp.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -85,6 +87,7 @@ lv_obj_t *s_slider_ring = nullptr;
 lv_obj_t *s_lbl_ring = nullptr;
 lv_obj_t *s_lbl_ringfile = nullptr;
 lv_obj_t *s_dd_ringfile = nullptr;
+lv_obj_t *s_dd_pet = nullptr;
 lv_obj_t *s_btn_ringtest = nullptr;
 lv_obj_t *s_lbl_ringtest = nullptr;
 lv_obj_t *s_dd_echo = nullptr;
@@ -115,6 +118,14 @@ size_t s_ring_count = 1;
 // Un seul balayage de la racine SD en vol : deux tâches ring_scan écriraient le
 // dropdown en concurrence, et la carte n'a qu'un contrôleur.
 std::atomic<bool> s_ring_scanning{false};
+
+// Id des packs proposés par la liste « Animal », dans l'ordre affiché. Écrit
+// sous verrou LVGL seulement (apply_pets_locked) : cb_pet, tâche LVGL, indexe
+// ce tableau, et lv_dropdown ne rend qu'un index.
+char s_pet_ids[pet_pack::kMaxPets][sizeof(pet_pack::Entry::id)] = {};
+size_t s_pet_count = 0;
+// Un seul balayage de /sdcard/pets en vol (même raison que s_ring_scanning).
+std::atomic<bool> s_pet_scanning{false};
 
 const char *internal_ring_label() {
   return i18n::t(Str::kSettingsRingInternal);
@@ -580,6 +591,75 @@ void request_ring_rescan() {
   }
 }
 
+void cb_pet(lv_event_t *e) {
+  lv_obj_t *dd = static_cast<lv_obj_t *>(lv_event_get_target(e));
+  const uint32_t sel = lv_dropdown_get_selected(dd);
+  if (sel >= s_pet_count) {
+    return;
+  }
+  // La page lit prefs::pet_id() à sa prochaine demande (humeur suivante ou
+  // prochaine ouverture) : rien d'autre à notifier ici.
+  prefs::set_pet_id(s_pet_ids[sel]);
+}
+
+// Publie dans le dropdown la liste balayée par scan_pets_task. Mutex LVGL requis.
+void apply_pets_locked(const pet_pack::Entry *found, size_t n) {
+  // Statique : lv_dropdown_set_options_static ne copie pas. 16 × (48 + 1).
+  static char opts[pet_pack::kMaxPets * (sizeof(pet_pack::Entry::name) + 1)];
+  s_pet_count = n;
+  if (n == 0) {
+    lv_dropdown_set_options_static(s_dd_pet, i18n::t(Str::kSettingsPetNone));
+    lv_dropdown_set_selected(s_dd_pet, 0);
+    lv_obj_add_state(s_dd_pet, LV_STATE_DISABLED);
+    return;
+  }
+  size_t off = 0;
+  uint32_t sel = 0; // id vide ou périmé = premier pack, comme le chargeur
+  const char *cur = prefs::pet_id();
+  for (size_t i = 0; i < n; i++) {
+    memcpy(s_pet_ids[i], found[i].id, sizeof s_pet_ids[i]);
+    s_pet_ids[i][sizeof s_pet_ids[i] - 1] = '\0';
+    if (cur[0] != '\0' && strcmp(s_pet_ids[i], cur) == 0) {
+      sel = static_cast<uint32_t>(i);
+    }
+    if (off < sizeof opts) {
+      const int w = snprintf(opts + off, sizeof opts - off, "%s%s", i == 0 ? "" : "\n", found[i].name);
+      if (w > 0) {
+        off += static_cast<size_t>(w);
+      }
+    }
+  }
+  lv_dropdown_set_options_static(s_dd_pet, opts);
+  lv_dropdown_set_selected(s_dd_pet, sel);
+  lv_obj_remove_state(s_dd_pet, LV_STATE_DISABLED);
+}
+
+// Balayage de /sdcard/pets hors tâche LVGL. list() n'a pas de garde d'appel et
+// tourne sur la pile de l'appelant (lecture des pet.json) : 8 Ko, et rien du
+// tout pendant une session d'appel — la liste garde alors son état précédent.
+void scan_pets_task(void *arg) {
+  (void)arg;
+  static pet_pack::Entry found[pet_pack::kMaxPets];
+  if (!camera_session::active()) {
+    const size_t n = pet_pack::list(found, pet_pack::kMaxPets);
+    // Bloc explicite : vTaskDelete ne déroule aucun destructeur (cf. ring_scan).
+    bsp::Bsp::LvglLock lvgl_lock;
+    apply_pets_locked(found, n);
+  }
+  s_pet_scanning.store(false, std::memory_order_release);
+  vTaskDelete(nullptr);
+}
+
+void request_pet_rescan() {
+  if (s_pet_scanning.exchange(true, std::memory_order_acq_rel)) {
+    return;
+  }
+  if (xTaskCreatePinnedToCore(scan_pets_task, "pet_scan", 8192, nullptr, 1, nullptr, 0) != pdPASS) {
+    ESP_LOGE(TAG, "création pet_scan échouée : liste des animaux non relue");
+    s_pet_scanning.store(false, std::memory_order_release);
+  }
+}
+
 // Conteneur d'une ligne du formulaire + son libellé à gauche. Partagé par les
 // champs de saisie et par les réglages à application immédiate.
 lv_obj_t *make_row(const char *label, int32_t height) {
@@ -795,6 +875,18 @@ void create_screen(const ui::Callbacks &cbs) {
   lv_dropdown_set_options_static(s_dd_echo, echo_options());
   lv_obj_add_event_cb(s_dd_echo, cb_echo, LV_EVENT_VALUE_CHANGED, nullptr);
 
+  // Liste remplie par pet_scan à chaque ouverture : les packs se déposent par
+  // la carte ou le serveur de fichiers. Désactivée tant qu'aucun pack n'est vu.
+  lv_obj_t *row_pet = make_row(i18n::t(Str::kSettingsPet), kRowH);
+  s_dd_pet = lv_dropdown_create(row_pet);
+  lv_obj_set_pos(s_dd_pet, kLabelW, 4);
+  lv_obj_set_size(s_dd_pet, 560, 52);
+  lv_obj_set_style_text_font(s_dd_pet, &montserrat_fr_24, 0);
+  lv_obj_set_style_text_font(lv_dropdown_get_list(s_dd_pet), &montserrat_fr_24, 0);
+  lv_dropdown_set_options_static(s_dd_pet, i18n::t(Str::kSettingsPetNone));
+  lv_obj_add_state(s_dd_pet, LV_STATE_DISABLED);
+  lv_obj_add_event_cb(s_dd_pet, cb_pet, LV_EVENT_VALUE_CHANGED, nullptr);
+
   lv_obj_t *row_theme = make_row(i18n::t(Str::kSettingsTheme), kRowH);
   s_dd_theme = lv_dropdown_create(row_theme);
   lv_obj_set_pos(s_dd_theme, kLabelW, 4);
@@ -942,6 +1034,7 @@ void open_screen_from_event() {
   // précédente jusqu'au retour de la tâche — quelques dizaines de ms plus tard,
   // sur un écran déjà peint.
   request_ring_rescan();
+  request_pet_rescan();
   sync_ring_test_btn();
 
   lv_label_set_text(s_status, settings::provisioned()

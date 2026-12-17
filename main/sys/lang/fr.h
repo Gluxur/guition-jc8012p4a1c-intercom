@@ -138,6 +138,8 @@ inline constexpr Entry kStrings[] = {
     {S::kSettingsRingVolume, "Volume sonnerie"},
     {S::kSettingsRingFile, "Fichier sonnerie"},
     {S::kSettingsEcho, "Annulation d'écho"},
+    {S::kSettingsPet, "Animal"},
+    {S::kSettingsPetNone, "Aucun animal sur la carte"},
     {S::kSettingsTheme, "Thème"},
     {S::kSettingsLanguage, "Langue"},
     {S::kSettingsFileServer, "Serveur de fichiers"},

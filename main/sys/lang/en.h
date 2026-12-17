@@ -133,6 +133,8 @@ inline constexpr Entry kStrings[] = {
     {S::kSettingsRingVolume, "Ring volume"},
     {S::kSettingsRingFile, "Ringtone file"},
     {S::kSettingsEcho, "Echo cancellation"},
+    {S::kSettingsPet, "Pet"},
+    {S::kSettingsPetNone, "No pet on the card"},
     {S::kSettingsTheme, "Theme"},
     {S::kSettingsLanguage, "Language"},
     {S::kSettingsFileServer, "File server"},
