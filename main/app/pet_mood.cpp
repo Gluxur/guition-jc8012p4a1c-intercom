@@ -45,6 +45,10 @@ void copy_utf8(const char *in, char *out, size_t cap) {
   out[n] = 0;
 }
 
+void copy_attr(const char *in, char *out, size_t cap) {
+  copy_utf8(in != nullptr && strcmp(in, "None") == 0 ? nullptr : in, out, cap);
+}
+
 Field classify(const char *watched_id, const char *entity_id, const char *attribute) {
   if (watched_id == nullptr || entity_id == nullptr || watched_id[0] == 0 ||
       strcmp(watched_id, entity_id) != 0) {

@@ -36,7 +36,7 @@ int abs_i(int v) { return v < 0 ? -v : v; }
 
 } // namespace
 
-TEST_CASE("pet decode: JPEG rouge -> RGB565 0xF800 (ordre RGB, pas BGR)",
+TEST_CASE("pet decode: JPEG rouge -> RGB565 0xF800 (little-endian, pas d'octets inversés)",
           "[pet]") {
   // Le moteur de video_mjpeg est distinct de celui de tst:: : on l'arme ici
   // avec la sonde de test.
@@ -53,7 +53,8 @@ TEST_CASE("pet decode: JPEG rouge -> RGB565 0xF800 (ordre RGB, pas BGR)",
 
   uint16_t px;
   memcpy(&px, dst + (320 * 640 + 320) * 2, sizeof(px));
-  // Rouge pur : R5=31, G6=0, B5=0. Un mélange BGR donnerait 0x001F.
+  // Rouge pur : R5=31, G6=0, B5=0. Des octets inversés donneraient 0x00F8
+  // (bleu à l'écran, vu sur la tablette avec l'ordre RGB du driver).
   TEST_ASSERT_TRUE(abs_i(((px >> 11) & 0x1F) - 31) <= 1);
   TEST_ASSERT_TRUE(abs_i(((px >> 5) & 0x3F) - 0) <= 1);
   TEST_ASSERT_TRUE(abs_i((px & 0x1F) - 0) <= 1);

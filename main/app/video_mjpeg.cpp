@@ -704,8 +704,10 @@ bool decode_frame(const uint8_t *jpeg, size_t len, uint8_t *dst, size_t cap) {
   }
   jpeg_decode_cfg_t dcfg = {};
   dcfg.output_format = JPEG_DECODE_OUT_FORMAT_RGB565;
-  // RGB (et non BGR comme les chemins panneau) : LVGL lit RGB565 standard.
-  dcfg.rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_RGB;
+  // BGR comme les chemins panneau : c'est le RGB565 little-endian que LVGL
+  // lit aussi. RGB sort les octets inversés ; mesuré sur la tablette avec le
+  // pack de test rouge (2026-12-17) : #ff0000 affiché bleu (0x00F8 lu 0xF800).
+  dcfg.rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_BGR;
   dcfg.conv_std = JPEG_YUV_RGB_CONV_STD_BT601;
   uint32_t out_size = 0;
   return jpeg_decoder_process(s_dec, &dcfg, jpeg, len, dst, cap, &out_size) ==

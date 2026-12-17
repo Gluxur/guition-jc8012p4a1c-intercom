@@ -23,6 +23,7 @@ constexpr char kShowStatsKey[] = "stats";
 constexpr char kRingVolKey[] = "ring_vol";
 constexpr char kSdLogKey[] = "sdlog";
 constexpr char kRingFileKey[] = "ring_file";
+constexpr char kPetIdKey[] = "pet_id";
 constexpr char kFileSrvKey[] = "filesrv";
 constexpr char kEchoKey[] = "echo";
 constexpr char kThemeKey[] = "theme";
@@ -83,6 +84,9 @@ std::atomic<i18n::Lang> s_lang{i18n::Lang::kFr};
 // chevaucher. Ajouter un verrou ici demanderait de le tenir aussi dans le
 // chemin de chargement, pour une course que l'IHM rend impossible.
 char s_ring_file[kRingFileMax] = "ring.wav";
+
+// Même contrat que s_ring_file : une seule tâche (LVGL) écrit et lit.
+char s_pet_id[kPetIdMax] = "";
 
 // Écrits par la tâche de l'API, lus par les tâches de fetch et par app/gate :
 // copie sous spinlock (64 octets au plus, aucun appel bloquant dedans). Un
@@ -202,6 +206,11 @@ void init() {
     snprintf(s_ring_file, sizeof(s_ring_file), "ring.wav");
   }
   s_ring_file[sizeof(s_ring_file) - 1] = '\0';
+  len = sizeof(s_pet_id);
+  if (nvs_get_str(handle, kPetIdKey, s_pet_id, &len) != ESP_OK) {
+    s_pet_id[0] = '\0'; // tampon indéterminé après un échec
+  }
+  s_pet_id[sizeof(s_pet_id) - 1] = '\0';
   uint32_t boots = 0;
   if (nvs_get_u32(handle, kBootCountKey, &boots) == ESP_OK) {
     s_boot_count.store(boots);
@@ -317,6 +326,20 @@ void set_ring_file(const char *name) {
     return;
   }
   nvs_set_str(handle, kRingFileKey, s_ring_file);
+  nvs_commit(handle);
+  nvs_close(handle);
+}
+
+const char *pet_id() { return s_pet_id; }
+
+void set_pet_id(const char *id) {
+  snprintf(s_pet_id, sizeof(s_pet_id), "%s", id ? id : "");
+  nvs_handle_t handle;
+  if (nvs_open(kNamespace, NVS_READWRITE, &handle) != ESP_OK) {
+    ESP_LOGE(TAG, "nvs_open %s en écriture : réglage non persisté", kNamespace);
+    return;
+  }
+  nvs_set_str(handle, kPetIdKey, s_pet_id);
   nvs_commit(handle);
   nvs_close(handle);
 }

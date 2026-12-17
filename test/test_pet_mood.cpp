@@ -61,6 +61,21 @@ TEST(PetMood, CopyUtf8CutsOnCharBoundary) {
   EXPECT_STREQ(fits, "");
 }
 
+// Attribut absent : HA envoie la chaîne "None" (repr Python), vu sur la
+// tablette le 2026-12-17 (« None » dans la bulle). Il vaut une valeur vide.
+TEST(PetMood, AbsentAttributeIsEmpty) {
+  char out[16] = {'x'};
+  pet_mood::copy_attr("None", out, sizeof out);
+  EXPECT_STREQ(out, "");
+  pet_mood::copy_attr(nullptr, out, sizeof out);
+  EXPECT_STREQ(out, "");
+  pet_mood::copy_attr("garage ouvert", out, sizeof out);
+  EXPECT_STREQ(out, "garage ouvert");
+  // Seulement la valeur exacte : un texte qui commence par None reste.
+  pet_mood::copy_attr("None !", out, sizeof out);
+  EXPECT_STREQ(out, "None !");
+}
+
 TEST(PetMood, ClassifyIgnoresOtherEntity) {
   using F = pet_mood::Field;
   EXPECT_EQ(pet_mood::classify("sensor.pet_mood", "sensor.pet_mood", ""), F::kState);

@@ -78,7 +78,7 @@ void on_ha_state(const char *entity_id, const char *attribute, const char *state
   if (f == pet_mood::Field::kState) {
     mood = pet_mood::parse(state);
   } else {
-    pet_mood::copy_utf8(state, text, sizeof text);
+    pet_mood::copy_attr(state, text, sizeof text);
   }
   bool changed = false;
   taskENTER_CRITICAL(&s_mux);

@@ -65,6 +65,7 @@ constexpr Palette kClassic = {
     .tile_calls = 0x5B4A9E,
     .tile_settings = 0x34405A,
     .tile_power = 0x7A2020,
+    .tile_pet = 0x8A5A2B,
 
     .gate_open = 0x1E8E3E,
     .gate_close = 0x2F6FB0,
@@ -135,6 +136,7 @@ constexpr Palette kVice = {
     .tile_calls = 0x0E9DA3,
     .tile_settings = 0x4A2A7A,
     .tile_power = 0x9E1B3B,
+    .tile_pet = 0xD9A21B,
 
     .gate_open = 0x13A36B,
     .gate_close = 0x3A5FD9,

@@ -43,6 +43,7 @@ struct Pending {
 Pending s_pending{};
 Loaded s_ready{};
 bool s_ready_valid = false;
+bool s_failed = false;
 // Incrémenté par request() et cancel() : un chargement dont la génération a
 // changé pendant la lecture est périmé et jeté sans être publié.
 uint32_t s_gen = 0;
@@ -165,9 +166,15 @@ void loader_task(void *) {
         continue;
       }
 
+      if (!req.id[0]) {
+        Entry pets[kMaxPets];
+        if (list(pets, kMaxPets) > 0) {
+          snprintf(req.id, sizeof req.id, "%s", pets[0].id);
+        }
+      }
       Loaded res{};
       res.mood = req.mood;
-      bool ok = read_meta(req.id, &res.meta);
+      bool ok = req.id[0] && read_meta(req.id, &res.meta);
       if (ok) {
         ok = !camera_session::active() && load_one(req.id, pet_mood::kIds[req.mood], &res);
         if (!ok && req.mood != pet_mood::kContent && !camera_session::active()) {
@@ -185,7 +192,8 @@ void loader_task(void *) {
         s_ready = res;
         s_ready_valid = true;
       } else {
-        ESP_LOGW(TAG, "%s/%s : aucune animation", req.id, pet_mood::kIds[req.mood]);
+        s_failed = true;
+        ESP_LOGW(TAG, "%s/%s : aucune animation", req.id[0] ? req.id : "(aucun pack)", pet_mood::kIds[req.mood]);
       }
     }
   }
@@ -242,7 +250,8 @@ void init() {
 }
 
 void request(const char *pet_id, uint8_t mood) {
-  if (!s_task || !valid_id(pet_id) || strlen(pet_id) >= sizeof s_pending.id || mood >= pet_mood::kCount) {
+  if (!s_task || !pet_id || (pet_id[0] && !valid_id(pet_id)) || strlen(pet_id) >= sizeof s_pending.id ||
+      mood >= pet_mood::kCount) {
     return;
   }
   {
@@ -251,6 +260,7 @@ void request(const char *pet_id, uint8_t mood) {
     snprintf(s_pending.id, sizeof s_pending.id, "%s", pet_id);
     s_pending.mood = mood;
     s_gen++;
+    s_failed = false;
     drop_ready_locked(); // périmé : il répondait à une demande plus ancienne
   }
   xTaskNotifyGive(s_task);
@@ -270,6 +280,14 @@ bool take(Loaded *out) {
   return true;
 }
 
+bool failed() {
+  if (!s_mu) {
+    return false;
+  }
+  sys::MutexLock lk(s_mu);
+  return s_failed;
+}
+
 void release(const uint8_t *data) {
   if (data) {
     free_buf(data);
@@ -283,6 +301,7 @@ void cancel() {
   sys::MutexLock lk(s_mu);
   s_pending.has = false;
   s_gen++;
+  s_failed = false;
   drop_ready_locked();
 }
 

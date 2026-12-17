@@ -7,6 +7,7 @@
 #include "ui_calls.h"
 #include "ui_camera_v2.h"
 #include "ui_mic.h"
+#include "ui_pet.h"
 #include "ui_settings.h"
 #include "ui_stats.h"
 #include "ui_usb.h"
@@ -64,6 +65,11 @@ static std::atomic<bool> s_error_displayed{false};
 static void cb_show_agenda(lv_event_t *e) {
   (void)e;
   ui_agenda::open_screen_from_event();
+}
+
+static void cb_show_pet(lv_event_t *e) {
+  (void)e;
+  ui_pet::open_screen_from_event();
 }
 
 static void cb_show_camera_v2(lv_event_t *e) {
@@ -252,6 +258,31 @@ static lv_obj_t *make_home_tile(const char *icon, const char *text, int col,
   return btn;
 }
 
+/* Patte dessinée en formes LVGL : FontAwesome a bien « paw » (U+F1B0), mais
+ * icons_fa_56 ne l'embarque pas, et ajouter un glyphe impose de régénérer la
+ * police (cf. icons.h). Cinq disques blancs dans la pastille de 104 px. */
+static void add_paw(lv_obj_t *badge) {
+  struct Pad {
+    int32_t x, y, w, h;
+  };
+  static constexpr Pad kPads[] = {
+      {30, 50, 44, 36}, // coussinet
+      {14, 32, 18, 22}, {32, 14, 17, 24}, {55, 14, 17, 24}, {72, 32, 18, 22}, // doigts
+  };
+  for (const Pad &p : kPads) {
+    lv_obj_t *o = lv_obj_create(badge);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(o, p.x, p.y);
+    lv_obj_set_size(o, p.w, p.h);
+    lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(o, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(o, 0, 0);
+    lv_obj_set_style_shadow_width(o, 0, 0);
+  }
+}
+
 const Callbacks &callbacks() { return s_cbs; }
 
 void create_screens(const Callbacks &cbs) {
@@ -261,6 +292,7 @@ void create_screens(const Callbacks &cbs) {
   ui::theme::select(prefs::ui_theme());
 
   ui_agenda::create_screen();
+  ui_pet::create_screen();
   ui_camera_v2::create_screen(s_cbs);
   ui_mic::create_screen(s_cbs);
 
@@ -329,6 +361,9 @@ void create_screens(const Callbacks &cbs) {
                  cb_show_settings);
   make_home_tile(LV_SYMBOL_POWER, i18n::t(Str::kHomeScreenOff), 2, 1, ui::theme::active.tile_power,
                  cb_power_off);
+  lv_obj_t *pet_tile =
+      make_home_tile("", i18n::t(Str::kHomePet), 3, 1, ui::theme::active.tile_pet, cb_show_pet);
+  add_paw(lv_obj_get_child(pet_tile, 0)); // enfant 0 = pastille d'icône
 
   ui_stats::attach(s_home_scr); // overlay FPS/CPU/RAM (bas-droite)
 
@@ -422,6 +457,9 @@ void open_page_async(void *arg) {
   case 4:
     ui_settings::open_screen_from_event();
     break;
+  case 5:
+    ui_pet::open_screen_from_event();
+    break;
   default:
     break;
   }
@@ -469,6 +507,9 @@ const char *current_page() {
   }
   if (ui_settings::is_active()) {
     return "configuration";
+  }
+  if (ui_pet::is_active()) {
+    return "animal";
   }
   return "autre";
 }

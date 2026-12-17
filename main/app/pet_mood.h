@@ -20,6 +20,10 @@ extern const char *const kIds[kCount];
 // Copie `in` dans out[cap] en coupant sur une frontière de caractère UTF-8.
 void copy_utf8(const char *in, char *out, size_t cap);
 
+// Valeur d'attribut `message`/`reason` : comme copy_utf8, mais "None" (ce que
+// HA envoie pour un attribut absent) donne "".
+void copy_attr(const char *in, char *out, size_t cap);
+
 // Quelle valeur surveillée un état poussé représente. kOther : autre entité
 // (HA continue d'envoyer l'ancien id tant qu'il ne s'est pas reconnecté) ou
 // attribut non surveillé.

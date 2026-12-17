@@ -91,6 +91,7 @@ struct Palette {
   uint32_t tile_calls;
   uint32_t tile_settings;
   uint32_t tile_power;
+  uint32_t tile_pet;
 
   // --- Bouton portail (gate_logic::Tone) ---
   uint32_t gate_open;  // fermé : proposer d'ouvrir

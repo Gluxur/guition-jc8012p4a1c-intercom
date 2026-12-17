@@ -26,6 +26,7 @@ inline constexpr Entry kStrings[] = {
     {S::kHomeCalls, "Appels"},
     {S::kHomeSettings, "Configuration"},
     {S::kHomeScreenOff, "Éteindre l'écran"},
+    {S::kHomePet, "Animal"},
     // --- Portail
     {S::kGateSetUpInHa, "à configurer dans HA"},
     {S::kGateUnavailable, "Portail indisponible"},
@@ -226,6 +227,48 @@ inline constexpr Entry kStrings[] = {
     {S::kHaEntVoice, "Assistant vocal"},
     {S::kHaEntBetaChannel, "Mises a jour beta"},
     {S::kHaEntRing, "Sonner"},
+    // --- Page animal (humeurs dans l'ordre de pet_mood::kIds)
+    {S::kPetNoPack, "Aucun animal sur la carte SD — copiez le dossier pets/ à la racine"},
+    {S::kPetMood0, "Brrr, j'ai froid !"}, // shiver
+    {S::kPetMood1, "Je ne me sens pas bien..."}, // sick
+    {S::kPetMood2, "Au secours !"}, // panic
+    {S::kPetMood3, "Je suis épuisé..."}, // tired
+    {S::kPetMood4, "Alors, ça vient ?"}, // impatient
+    {S::kPetMood5, "On danse !"}, // dance
+    {S::kPetMood6, "Je suis trempé !"}, // soaked
+    {S::kPetMood7, "Il fait chaud ici !"}, // sweaty
+    {S::kPetMood8, "Un petit creux..."}, // snack
+    {S::kPetMood9, "Pfiou, quel marathon !"}, // out_of_breath
+    {S::kPetMood10, "C'est l'heure du film !"}, // popcorn
+    {S::kPetMood11, "Vous me manquez..."}, // homesick
+    {S::kPetMood12, "L'eau est bonne !"}, // swimsuit
+    {S::kPetMood13, "Ça caille dehors !"}, // penguin
+    {S::kPetMood14, "Beurk, ça ne va pas..."}, // nauseous
+    {S::kPetMood15, "Quelque chose cloche..."}, // worried
+    {S::kPetMood16, "Tiens, qui est là ?"}, // curious
+    {S::kPetMood17, "Ça sonne !"}, // excited
+    {S::kPetMood18, "Quelqu'un est passé..."}, // sad
+    {S::kPetMood19, "Chut, on ne dérange pas."}, // shush
+    {S::kPetMood20, "Je me mets à jour..."}, // building
+    {S::kPetMood21, "Je capte mal le Wi-Fi..."}, // lost
+    {S::kPetMood22, "Il pleut, prenez un parapluie !"}, // umbrella
+    {S::kPetMood23, "Couvrez-vous, il gèle !"}, // beanie
+    {S::kPetMood24, "Quel soleil !"}, // sunglasses
+    {S::kPetMood25, "Quel vent !"}, // windswept
+    {S::kPetMood26, "J'ai peur de l'orage..."}, // hiding
+    {S::kPetMood27, "Joli coucher de soleil."}, // sunset
+    {S::kPetMood28, "Zzz..."}, // asleep
+    {S::kPetMood29, "Bonjour, bien dormi ?"}, // yawn
+    {S::kPetMood30, "Un café pour démarrer !"}, // coffee
+    {S::kPetMood31, "Bientôt Noël !"}, // santa
+    {S::kPetMood32, "Joyeux Halloween !"}, // pumpkin
+    {S::kPetMood33, "C'est la fête !"}, // party
+    {S::kPetMood34, "Bonne année !"}, // new_year
+    {S::kPetMood35, "Poisson d'avril !"}, // prankster
+    {S::kPetMood36, "Dimanche tranquille..."}, // lazy
+    {S::kPetMood37, "Coucou !"}, // hello
+    {S::kPetMood38, "Je m'ennuie..."}, // bored
+    {S::kPetMood39, "Tout va bien !"}, // content
     {S::kVoiceListening, "Je vous écoute..."},
     {S::kVoiceDone, "C'est fait"},
     {S::kVoiceError, "Assistant indisponible"},

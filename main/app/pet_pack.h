@@ -33,6 +33,8 @@ void init();
 // Demande <pet>/<mood>.anim (repli : content.anim). Seule la dernière demande
 // est servie : les précédentes, pas encore commencées, sont abandonnées, et un
 // résultat déjà prêt mais jamais pris est libéré (il est périmé).
+// pet_id "" = premier pack de list(), résolu par la tâche de chargement : la
+// page qui demande tourne dans la tâche LVGL, qui ne lit pas la carte.
 void request(const char *pet_id, uint8_t mood);
 
 struct Loaded {
@@ -47,6 +49,11 @@ struct Loaded {
 // Prend la propriété du dernier chargement terminé. False si aucun (rien de
 // prêt, ou échec : le fichier et son repli sont absents ou corrompus).
 [[nodiscard]] bool take(Loaded *out);
+
+// La dernière demande s'est terminée sans animation : carte ou dossier absent,
+// pet.json illisible, humeur ET content.anim absents ou corrompus. Remis à
+// false par request() et cancel().
+[[nodiscard]] bool failed();
 
 // Libère un tampon rendu par take().
 void release(const uint8_t *data);

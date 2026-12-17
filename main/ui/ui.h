@@ -72,7 +72,7 @@ bool error_displayed();
 void load_home_screen();
 
 /* Navigation pilotée de l'extérieur (Home Assistant) : « accueil », « meteo »,
- * « agenda », « appels », « configuration ». La caméra garde sa propre entité,
+ * « agenda », « appels », « configuration », « animal ». La caméra garde sa propre entité,
  * son ouverture lance une session. À appeler HORS tâche LVGL : prend le mutex
  * et POSTE l'ouverture à lvgl_task (lv_async_call) — la page est chargée au
  * tour LVGL suivant, pas au retour. false si le nom est inconnu ou le verrou
@@ -82,7 +82,7 @@ void load_home_screen();
 /* Les noms acceptés par open_page, dans l'ordre des pages (app/screenshot en
  * fait le tour). */
 inline constexpr const char *kPageNames[] = {"accueil", "meteo", "agenda",
-                                             "appels", "configuration"};
+                                             "appels", "configuration", "animal"};
 
 /* Nom de la page affichée (mêmes noms), sinon « autre » — caméra, debug,
  * ou mutex LVGL non obtenu en 200 ms. Home Assistant refuse un état de select

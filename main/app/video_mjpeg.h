@@ -71,8 +71,8 @@ bool render_still(const uint8_t *jpeg, size_t len);
 void release_still();
 
 // Décode `jpeg` (largeur et hauteur multiples de 16) dans `dst` en RGB565 pour
-// LVGL : ordre RGB, pas le BGR du panneau (le chemin live/still écrit dans le
-// framebuffer DSI, ici on alimente un lv_image). `dst` vient d'alloc_frame()
+// LVGL : RGB565 little-endian, le même que le panneau (le chemin live/still
+// écrit dans le framebuffer DSI, ici on alimente un lv_image). `dst` vient d'alloc_frame()
 // (le décodeur exige ses propres contraintes d'alignement/cache) et `cap` est
 // la capacité réellement obtenue. false si pas de moteur, JPEG illisible,
 // dimensions non alignées, buffer trop petit, ou session en cours (le moteur

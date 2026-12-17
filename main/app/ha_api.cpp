@@ -201,8 +201,8 @@ void s_echo(const char *v) {
 
 // Page ids, not labels: automations select them by value, so they stay the
 // same in every language.
-const char *const kPages[] = {"accueil",       "meteo", "agenda", "appels",
-                              "configuration", "autre"};
+const char *const kPages[] = {"accueil",       "meteo",  "agenda", "appels",
+                              "configuration", "animal", "autre"};
 
 // Language: options are each language's own name, identical in both lists.
 // Persisted only — the UI and this catalogue are built at boot (sys/i18n),

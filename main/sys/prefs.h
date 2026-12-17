@@ -63,6 +63,17 @@ void set_ring_volume(uint8_t percent);
 // chaîne vide sélectionne la sonnerie interne.
 void set_ring_file(const char *name);
 
+// Compagnon virtuel affiché par la page animal : nom du dossier sous
+// /sdcard/pets (31 caractères + NUL). Chaîne vide = premier pack trouvé sur la
+// carte, l'ordre de pet_pack::list(). Écrit et lu par la tâche LVGL seulement
+// (page Configuration, page animal) : pas de verrou, comme ring_file.
+inline constexpr size_t kPetIdMax = 32;
+
+[[nodiscard]] const char *pet_id();
+
+// Applique et persiste. nullptr = chaîne vide.
+void set_pet_id(const char *id);
+
 // Écriture du journal sur la carte microSD. Défaut : activée. Coupée, la carte
 // reste montée (ring.wav, mode clé USB) mais plus aucune ligne n'y est écrite —
 // ce qui épargne les cycles d'écriture de la carte quand on ne diagnostique

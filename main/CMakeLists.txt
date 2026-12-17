@@ -36,6 +36,7 @@ idf_component_register(
          "ui/ui_calls.cpp"
          "ui/ui_camera_v2.cpp"
          "ui/ui_mic.cpp"
+         "ui/ui_pet.cpp"
          "ui/ui_sdlog.cpp"
          "ui/ui_settings.cpp"
          "ui/theme.cpp"
