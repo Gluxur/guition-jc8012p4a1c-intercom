@@ -163,6 +163,27 @@ the go2rtc stream.
   fine but never appears in the descriptors. `do_not_format = true` is
   mandatory, or the card is reformatted at enumeration.
 
+## Pet page (measured 2026-12-17, Wi-Fi, page open 10 min, mood every 30 s)
+
+- **Loading one `.anim`** (0.8–1.8 MB, 30–60 frames) from the SD card into
+  PSRAM: 63–129 ms, about 14 MB/s. The read goes in 128 KB chunks; between
+  chunks the loader gives up if a call started or a newer mood arrived.
+- **Hardware JPEG decode of one 640×640 frame**: 8.3 ms on average. The page
+  holds 15.2 fps (152 frames per 10 s) and skipped no frame.
+- **CPU** (HA sensors, every 10 s): core 0 is 25 % on average, 32 % at most
+  (6 % on the home page before the test); core 1 is 9 % (7 %). PSRAM in use is 37 % on average,
+  39 % at most.
+- **Wake word**: still 1000 inferences per 30 s, with no "late" or overflow
+  log. The average inference time goes from 1.0 to 1.5 ms (shared PSRAM
+  bandwidth).
+- **Ring while a mood loads** (5 tries, "camera without ring" switched on
+  right after a mood change): no SD read was logged between `start: entering`
+  and `cam_stop`. The mood loads once the call ends. In the first second of
+  video, 3–4 frames were dropped. From the home page it was 2–3 (4 tries), so
+  this is the stream's normal start-up, then `drop=0`.
+- **`.anim` budget is 2 MiB.** The generator lowers JPEG quality (85 → 78 →
+  70 → 62) for busy moods until they fit. 14 of 400 needed it.
+
 ## Front camera (OV02C10, MIPI-CSI)
 
 Three conditions, each silent when missing:
