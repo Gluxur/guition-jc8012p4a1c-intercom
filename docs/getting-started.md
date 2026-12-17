@@ -132,7 +132,8 @@ by default; change it in the "Entité humeur" field of the device page in HA. It
 state is a mood id, with optional `message` and `reason` attributes. Anything
 unknown (or `unavailable`) shows `content`. To build the sensor, start from
 [pet-mood-example.yaml](pet-mood-example.yaml) and replace the placeholder
-entity ids. Check your edits without Home Assistant:
+entity ids (it needs Home Assistant 2024.10 or later for the `trigger:` key; on
+older versions write `platform:` instead). Check your edits without Home Assistant:
 
 ```
 pip install jinja2 pyyaml

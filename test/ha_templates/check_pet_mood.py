@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vérifie le capteur d'humeur du animal virtuel hors de Home Assistant.
+"""Vérifie le capteur d'humeur de l'animal virtuel hors de Home Assistant.
 
 Usage :
     python check_pet_mood.py <fichier.yaml> <cases.json> [--sensor ID]
@@ -15,7 +15,8 @@ states()/is_state()/state_attr()/now()/this construits depuis chaque cas :
   {"name": "...", "now": "2026-12-10T14:00:00",
    "states": {"cover.garage": {"state": "open", "age_s": 360,
                                "attributes": {"k": "v"}}},
-   "this": {"state": "panic", "age_s": 5},
+   "this": {"state": "panic", "age_s": 5},   (état courant du capteur ; absent =
+                                              premier rendu, entité inexistante)
    "expect": {"state": "panic", "message": "...", "reason": "..."}}
 `message` et `reason` de `expect` sont facultatifs ; le contrôle que les deux
 attributs sont présents (chaîne, éventuellement vide) est systématique.
@@ -71,19 +72,46 @@ def find_block(doc, ident):
     sys.exit(f"Capteur '{ident}' introuvable (unique_id ou name) dans le YAML")
 
 
+_SENTINEL = object()
+
+
 class FakeState:
-    def __init__(self, now, state, age_s=0, attributes=None):
+    def __init__(self, now, state, age_s=0, attributes=None,
+                 entity_id="sensor.fake"):
+        self.entity_id = entity_id
+        self.domain, _, self.object_id = entity_id.partition(".")
+        self.name = (attributes or {}).get("friendly_name", self.object_id)
         self.state = state
         self.attributes = attributes or {}
+        # Comme HA : un vrai datetime avec fuseau.
         self.last_changed = now - timedelta(seconds=age_s)
+        self.last_updated = self.last_changed
+
+    def __str__(self):
+        return self.state
+
+
+class _Domain:
+    """states.<domaine> : .<objet> et itération sur les entités."""
+
+    def __init__(self, items):
+        self._items = items
+
+    def __getattr__(self, obj):
+        if obj.startswith("_"):
+            raise AttributeError(obj)
+        return self._items.get(obj)
+
+    def __iter__(self):
+        return iter(self._items.values())
 
 
 class FakeStates:
-    """Imite `states` : appelable states('x') et indexable states['x']."""
+    """Imite `states` : states('x'), states['x'], states.domaine.objet."""
 
     def __init__(self, now, spec):
         self._d = {k: FakeState(now, v.get("state", "unknown"),
-                                v.get("age_s", 0), v.get("attributes"))
+                                v.get("age_s", 0), v.get("attributes"), k)
                    for k, v in spec.items()}
 
     def __call__(self, eid):
@@ -93,28 +121,119 @@ class FakeStates:
     def __getitem__(self, eid):
         return self._d.get(eid)
 
+    def __getattr__(self, domain):
+        if domain.startswith("_"):
+            raise AttributeError(domain)
+        return _Domain({e.object_id: e for e in self._d.values()
+                        if e.domain == domain})
+
+    def __iter__(self):
+        return iter(self._d.values())
+
+
+def _as_datetime(v, default=None):
+    if isinstance(v, datetime):
+        return v
+    try:
+        d = datetime.fromisoformat(str(v))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return default
+
 
 def build_context(case):
     now = datetime.fromisoformat(case.get("now", "2026-06-10T14:00:00"))
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
-    st = FakeStates(now, case.get("states", {}))
+    spec = dict(case.get("states", {}))
+    # `this` = l'état courant du capteur lui-même, exposé aussi comme
+    # states['<entity_id>'] (le gabarit lit l'un ou l'autre).
+    this = None
+    if "this" in case:
+        t = case["this"]
+        eid = t.get("entity_id", "sensor.pet_mood")
+        spec[eid] = {"state": t.get("state", "unknown"),
+                     "age_s": t.get("age_s", 0),
+                     "attributes": t.get("attributes")}
+    st = FakeStates(now, spec)
+    if "this" in case:
+        this = st[eid]
 
     def state_attr(eid, attr):
         s = st[eid]
         return s.attributes.get(attr) if s else None
+
+    def iif(value, if_true=True, if_false=False, if_none=_SENTINEL):
+        if value is None and if_none is not _SENTINEL:
+            return if_none
+        return if_true if value else if_false
+
+    def as_timestamp(value, *default):
+        d = _as_datetime(value)
+        if d is None:
+            if default:
+                return default[0]
+            raise ValueError(f"as_timestamp: valeur invalide {value!r}")
+        return d.timestamp()
+
+    def today_at(t=""):
+        if not t:
+            return now.replace(hour=0, minute=0, second=0, microsecond=0)
+        h, m, *sec = [int(x) for x in str(t).split(":")]
+        return now.replace(hour=h, minute=m, second=sec[0] if sec else 0,
+                           microsecond=0)
+
+    def relative_time(dt):
+        secs = int((now - dt).total_seconds())
+        for unit, n in (("year", 31536000), ("month", 2592000),
+                        ("day", 86400), ("hour", 3600), ("minute", 60)):
+            if secs >= n:
+                q = secs // n
+                return f"{q} {unit}{'s' if q > 1 else ''}"
+        return f"{secs} second{'s' if secs != 1 else ''}"
+
+    def expand(*args):
+        out, seen = [], set()
+
+        def add(x):
+            if isinstance(x, (list, tuple)):
+                for y in x:
+                    add(y)
+                return
+            s = x if isinstance(x, FakeState) else st[x]
+            if s is None or s.entity_id in seen:
+                return
+            members = s.attributes.get("entity_id")
+            if isinstance(members, list):
+                for m in members:
+                    add(m)
+            else:
+                seen.add(s.entity_id)
+                out.append(s)
+        for a in args:
+            add(a)
+        return sorted(out, key=lambda s: s.entity_id)
 
     ctx = {
         "states": st,
         "is_state": lambda e, v: st(e) == v if isinstance(v, str)
         else st(e) in v,
         "state_attr": state_attr,
+        "is_state_attr": lambda e, a, v: state_attr(e, a) == v,
+        "has_value": lambda e: st[e] is not None and
+        st(e) not in ("unknown", "unavailable"),
         "now": lambda: now,
+        "utcnow": lambda: now.astimezone(timezone.utc),
+        "today_at": today_at,
+        "as_timestamp": as_timestamp,
+        "as_datetime": _as_datetime,
+        "iif": iif,
+        "relative_time": relative_time,
+        "expand": expand,
+        "timedelta": timedelta,
     }
-    if "this" in case:
-        t = case["this"]
-        ctx["this"] = FakeState(now, t.get("state", "unknown"),
-                                t.get("age_s", 0), t.get("attributes"))
+    if this is not None:
+        ctx["this"] = this
     return ctx
 
 

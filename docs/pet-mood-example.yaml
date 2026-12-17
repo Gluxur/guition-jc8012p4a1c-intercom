@@ -1,4 +1,4 @@
-# Exemple générique : capteur d'humeur du animal virtuel, à adapter à ta maison.
+# Exemple générique : capteur d'humeur de l'animal virtuel, à adapter à ta maison.
 #
 # À coller dans configuration.yaml / templates.yaml (clé `template:`), puis
 # renseigner `sensor.pet_mood` dans l'entité « Entité humeur » de la page
@@ -128,9 +128,12 @@ template:
           ('lazy', wd == 6 and 13 <= h < 18, '', 'dimanche après-midi'),
           ('santa', now().month == 12, '', 'décembre'),
         ] }}
-      # Humeur déjà affichée et depuis combien de temps (`this` = ce capteur).
-      current: "{{ this.state if this is defined and this.state is defined else 'unknown' }}"
-      age: "{{ (now() - this.last_changed).total_seconds() if this is defined and this.last_changed is defined else 9999 }}"
+      # Humeur déjà affichée et depuis combien de temps. On lit l'état du
+      # capteur lui-même par son entity_id (vrai State, datetime avec fuseau,
+      # ou None au tout premier rendu) plutôt que `this`, dont le contenu dans
+      # `variables:` n'est pas garanti.
+      current: "{% set s = states['sensor.pet_mood'] %}{{ s.state if s else 'unknown' }}"
+      age: "{% set s = states['sensor.pet_mood'] %}{{ (now() - s.last_changed).total_seconds() if s else 9999 }}"
       # Résultat final : [humeur, message, raison].
       pick: >-
         {%- set all = rules | list -%}

@@ -1,41 +1,207 @@
-{"cases": [
- {"name": "rien -> content", "expect": {"state": "content", "message": "", "reason": ""}},
- {"name": "garage ouvert 6 min -> shiver",
-  "states": {"cover.garage_door": {"state": "open", "age_s": 360}},
-  "expect": {"state": "shiver", "reason": "garage ou portail ouvert"}},
- {"name": "garage ouvert 4 min -> content",
-  "states": {"cover.garage_door": {"state": "open", "age_s": 240}},
-  "expect": {"state": "content"}},
- {"name": "fumee + garage ouvert -> panic",
-  "states": {"binary_sensor.smoke_detector": {"state": "on"},
-             "cover.garage_door": {"state": "open", "age_s": 600}},
-  "expect": {"state": "panic", "message": "Ça sent la fumée !"}},
- {"name": "decembre seul -> santa", "now": "2026-12-10T14:00:00",
-  "expect": {"state": "santa", "message": "", "reason": "décembre"}},
- {"name": "pluie + decembre -> umbrella", "now": "2026-12-10T14:00:00",
-  "states": {"weather.home": {"state": "rainy"}},
-  "expect": {"state": "umbrella"}},
- {"name": "panic tenu 5 s, seul santa vrai -> reste panic", "now": "2026-12-10T14:00:00",
-  "this": {"state": "panic", "age_s": 5},
-  "expect": {"state": "panic", "message": "Ça sent la fumée !", "reason": "détecteur de fumée"}},
- {"name": "meme cas 25 s plus tard -> santa", "now": "2026-12-10T14:00:00",
-  "this": {"state": "panic", "age_s": 25},
-  "expect": {"state": "santa"}},
- {"name": "humeur plus forte remplace tout de suite", "now": "2026-12-10T14:00:00",
-  "this": {"state": "santa", "age_s": 3},
-  "states": {"binary_sensor.smoke_detector": {"state": "on"}},
-  "expect": {"state": "panic"}},
- {"name": "on sonne bat garage ouvert",
-  "states": {"binary_sensor.tablet_ringing": {"state": "on"},
-             "cover.garage_door": {"state": "open", "age_s": 900}},
-  "expect": {"state": "excited"}},
- {"name": "nuit -> asleep", "now": "2026-06-10T23:30:00", "expect": {"state": "asleep"}},
- {"name": "dimanche apres-midi -> lazy", "now": "2026-11-15T15:00:00", "expect": {"state": "lazy"}},
- {"name": "1er avril -> prankster", "now": "2026-04-01T14:00:00", "expect": {"state": "prankster"}},
- {"name": "31 decembre -> new_year (avant santa)", "now": "2026-12-31T14:00:00", "expect": {"state": "new_year"}},
- {"name": "capteurs unavailable -> content",
-  "states": {"binary_sensor.smoke_detector": {"state": "unavailable"},
-             "sensor.tablet_wifi_signal": {"state": "unavailable"},
-             "weather.home": {"state": "unavailable"}},
-  "expect": {"state": "content"}}
-]}
+{
+ "cases": [
+  {
+   "name": "rien -> content",
+   "expect": {
+    "state": "content",
+    "message": "",
+    "reason": ""
+   }
+  },
+  {
+   "name": "garage ouvert 6 min -> shiver",
+   "states": {
+    "cover.garage_door": {
+     "state": "open",
+     "age_s": 360
+    }
+   },
+   "expect": {
+    "state": "shiver",
+    "reason": "garage ou portail ouvert"
+   }
+  },
+  {
+   "name": "garage ouvert 4 min -> content",
+   "states": {
+    "cover.garage_door": {
+     "state": "open",
+     "age_s": 240
+    }
+   },
+   "expect": {
+    "state": "content"
+   }
+  },
+  {
+   "name": "fumee + garage ouvert -> panic",
+   "states": {
+    "binary_sensor.smoke_detector": {
+     "state": "on"
+    },
+    "cover.garage_door": {
+     "state": "open",
+     "age_s": 600
+    }
+   },
+   "expect": {
+    "state": "panic",
+    "message": "Ça sent la fumée !"
+   }
+  },
+  {
+   "name": "decembre seul -> santa",
+   "now": "2026-12-10T14:00:00",
+   "expect": {
+    "state": "santa",
+    "message": "",
+    "reason": "décembre"
+   }
+  },
+  {
+   "name": "pluie + decembre -> umbrella",
+   "now": "2026-12-10T14:00:00",
+   "states": {
+    "weather.home": {
+     "state": "rainy"
+    }
+   },
+   "expect": {
+    "state": "umbrella"
+   }
+  },
+  {
+   "name": "panic tenu 5 s, seul santa vrai -> reste panic",
+   "now": "2026-12-10T14:00:00",
+   "this": {
+    "state": "panic",
+    "age_s": 5
+   },
+   "expect": {
+    "state": "panic",
+    "message": "Ça sent la fumée !",
+    "reason": "détecteur de fumée"
+   }
+  },
+  {
+   "name": "meme cas 25 s plus tard -> santa",
+   "now": "2026-12-10T14:00:00",
+   "this": {
+    "state": "panic",
+    "age_s": 25
+   },
+   "expect": {
+    "state": "santa"
+   }
+  },
+  {
+   "name": "humeur plus forte remplace tout de suite",
+   "now": "2026-12-10T14:00:00",
+   "this": {
+    "state": "santa",
+    "age_s": 3
+   },
+   "states": {
+    "binary_sensor.smoke_detector": {
+     "state": "on"
+    }
+   },
+   "expect": {
+    "state": "panic"
+   }
+  },
+  {
+   "name": "on sonne bat garage ouvert",
+   "states": {
+    "binary_sensor.tablet_ringing": {
+     "state": "on"
+    },
+    "cover.garage_door": {
+     "state": "open",
+     "age_s": 900
+    }
+   },
+   "expect": {
+    "state": "excited"
+   }
+  },
+  {
+   "name": "nuit -> asleep",
+   "now": "2026-06-10T23:30:00",
+   "expect": {
+    "state": "asleep"
+   }
+  },
+  {
+   "name": "dimanche apres-midi -> lazy",
+   "now": "2026-11-15T15:00:00",
+   "expect": {
+    "state": "lazy"
+   }
+  },
+  {
+   "name": "1er avril -> prankster",
+   "now": "2026-04-01T14:00:00",
+   "expect": {
+    "state": "prankster"
+   }
+  },
+  {
+   "name": "31 decembre -> new_year (avant santa)",
+   "now": "2026-12-31T14:00:00",
+   "expect": {
+    "state": "new_year"
+   }
+  },
+  {
+   "name": "capteurs unavailable -> content",
+   "states": {
+    "binary_sensor.smoke_detector": {
+     "state": "unavailable"
+    },
+    "sensor.tablet_wifi_signal": {
+     "state": "unavailable"
+    },
+    "weather.home": {
+     "state": "unavailable"
+    }
+   },
+   "expect": {
+    "state": "content"
+   }
+  },
+  {
+   "name": "capteur courant unknown (age 3 s) -> pas de maintien",
+   "now": "2026-12-10T14:00:00",
+   "this": {
+    "state": "unknown",
+    "age_s": 3
+   },
+   "expect": {
+    "state": "santa"
+   }
+  },
+  {
+   "name": "premier rendu, entite absente -> santa",
+   "now": "2026-12-10T14:00:00",
+   "expect": {
+    "state": "santa"
+   }
+  },
+  {
+   "name": "current unavailable + fumee -> panic",
+   "this": {
+    "state": "unavailable",
+    "age_s": 2
+   },
+   "states": {
+    "binary_sensor.smoke_detector": {
+     "state": "on"
+    }
+   },
+   "expect": {
+    "state": "panic"
+   }
+  }
+ ]
+}
