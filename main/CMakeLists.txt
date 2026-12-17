@@ -14,6 +14,7 @@ idf_component_register(
          "app/motion_detect.cpp"
          "app/pet.cpp"
          "app/pet_anim.cpp"
+         "app/pet_demo.cpp"
          "app/pet_mood.cpp"
          "app/pet_pack.cpp"
          "app/pet_pack_parse.cpp"

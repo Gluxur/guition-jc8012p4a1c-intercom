@@ -270,6 +270,8 @@ enum class Str : uint16_t {
   // (ordre de pet_mood::kIds), montrée quand HA n'envoie pas de `message`.
   kPetNoPack,
   kPetNoAnim,
+  kPetDemo,
+  kPetDemoStop,
   kPetMood0,
   kPetMood1,
   kPetMood2,

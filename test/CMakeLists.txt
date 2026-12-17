@@ -102,6 +102,7 @@ add_executable(tests
   test_gcal_parse.cpp
   test_motion_detect.cpp
   test_pet_anim.cpp
+  test_pet_demo.cpp
   test_pet_mood.cpp
   test_pet_pack_parse.cpp
   test_premul_blend.cpp
@@ -131,6 +132,7 @@ add_executable(tests
   "${APP_DIR}/app/ha_entity_id.cpp"
   "${APP_DIR}/app/motion_detect.cpp"
   "${APP_DIR}/app/pet_anim.cpp"
+  "${APP_DIR}/app/pet_demo.cpp"
   "${APP_DIR}/app/pet_mood.cpp"
   "${APP_DIR}/app/pet_pack_parse.cpp"
   "${APP_DIR}/media/g711.cpp"

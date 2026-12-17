@@ -4,17 +4,22 @@
 
 #include "app/camera_session.h"
 #include "app/pet.h"
+#include "app/pet_demo.h"
 #include "app/pet_anim.h"
 #include "app/pet_mood.h"
 #include "app/pet_pack.h"
 #include "app/video_mjpeg.h"
 #include "bsp.h"
 #include "esp_log.h"
+#include "esp_random.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lvgl.h"
 #include "sys/i18n.h"
 #include "sys/prefs.h"
 #include "theme.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -81,6 +86,25 @@ uint32_t s_bg = 0;
 // sombres. Mesuré 2026-12-17 : #1b2130 décodé (8,20,32) — un carré visible
 // autour du personnage si le fond de page restait à la valeur du pack.
 bool s_bg_pending = false;
+
+// Démo : tous les animaux de la carte, toutes leurs humeurs, au hasard. Les
+// variables sans atomic ne sont touchées que par la tâche LVGL.
+lv_obj_t *s_demo_lbl = nullptr;
+bool s_demo = false;
+bool s_demo_waiting = false; // une animation de la démo est en chargement
+// Échecs de chargement d'affilée : au-delà, la carte est illisible et la démo
+// s'arrête au lieu de relire la SD en boucle.
+uint8_t s_demo_fails = 0;
+constexpr uint8_t kDemoMaxFails = 8;
+pet_demo::Deck s_deck;
+char s_demo_ids[pet_pack::kMaxPets][sizeof(pet_pack::Entry::id)] = {};
+size_t s_demo_n = 0;
+// La liste des packs lit la SD : jamais dans la tâche LVGL. La tâche de
+// balayage remplit s_scan_* puis lève s_scan_ready ; la page recopie.
+pet_pack::Entry s_scan_buf[pet_pack::kMaxPets];
+size_t s_scan_n = 0;
+std::atomic<bool> s_scan_ready{false};
+std::atomic<bool> s_scanning{false};
 
 // Clair ou sombre selon la luminance du fond du pack : l'heure et la date sont
 // posées directement dessus.
@@ -187,6 +211,80 @@ void update_texts_locked(const pet::Snapshot &snap) {
 // vaut au prochain changement d'humeur ou à la prochaine ouverture.
 void request_mood(uint8_t mood) { pet_pack::request(prefs::pet_id(), mood); }
 
+void set_demo_label_locked() {
+  lv_label_set_text_fmt(s_demo_lbl, "%s  %s", s_demo ? LV_SYMBOL_STOP : LV_SYMBOL_PLAY,
+                        i18n::t(s_demo ? Str::kPetDemoStop : Str::kPetDemo));
+}
+
+void demo_advance_locked() {
+  uint8_t pet = 0, mood = 0;
+  if (s_demo_n == 0 || !s_deck.next(&pet, &mood) || pet >= s_demo_n) {
+    return;
+  }
+  pet_pack::request(s_demo_ids[pet], mood);
+  s_demo_waiting = true;
+}
+
+void demo_scan_task(void *) {
+  size_t n = 0;
+  if (!camera_session::active()) {
+    n = pet_pack::list(s_scan_buf, pet_pack::kMaxPets);
+  }
+  s_scan_n = n;
+  s_scan_ready.store(true, std::memory_order_release);
+  s_scanning.store(false, std::memory_order_release);
+  vTaskDelete(nullptr);
+}
+
+// Retour à l'humeur HA et à l'animal choisi dans Configuration : rien de la
+// démo n'est enregistré.
+void stop_demo_locked() {
+  if (!s_demo) {
+    return;
+  }
+  s_demo = false;
+  s_demo_waiting = false;
+  set_demo_label_locked();
+  s_version = pet::version();
+  const pet::Snapshot snap = pet::snapshot();
+  update_texts_locked(snap);
+  request_mood(snap.mood);
+}
+
+void start_demo_locked() {
+  s_demo = true;
+  s_demo_waiting = false;
+  s_demo_fails = 0;
+  s_demo_n = 0;
+  set_demo_label_locked();
+  if (s_scanning.exchange(true, std::memory_order_acq_rel)) {
+    return; // balayage déjà en vol : son résultat servira
+  }
+  s_scan_ready.store(false, std::memory_order_relaxed);
+  // Cœur 0, priorité basse, 8 Ko : FATFS (cf. pet_scan de Configuration).
+  if (xTaskCreatePinnedToCore(demo_scan_task, "pet_demo", 8192, nullptr, 1, nullptr, 0) != pdPASS) {
+    ESP_LOGE(TAG, "création pet_demo échouée");
+    s_scanning.store(false, std::memory_order_release);
+    stop_demo_locked();
+  }
+}
+
+void cb_demo(lv_event_t *) {
+  if (s_demo) {
+    stop_demo_locked();
+  } else {
+    start_demo_locked();
+  }
+}
+
+// Toucher le personnage pendant la démo : animation suivante tout de suite
+// (la demande en vol est périmée par la nouvelle, cf. pet_pack::request).
+void cb_img(lv_event_t *) {
+  if (s_demo) {
+    demo_advance_locked();
+  }
+}
+
 void show_no_pack_locked(Str msg) {
   lv_label_set_text(s_no_pack, i18n::t(msg));
   drop_anim();
@@ -204,8 +302,22 @@ void frame_timer_cb(lv_timer_t *) {
   }
   update_clock_locked();
 
+  if (s_demo && s_scan_ready.exchange(false, std::memory_order_acquire)) {
+    s_demo_n = s_scan_n;
+    for (size_t i = 0; i < s_demo_n; ++i) {
+      std::memcpy(s_demo_ids[i], s_scan_buf[i].id, sizeof s_demo_ids[i]);
+    }
+    if (s_demo_n == 0) {
+      stop_demo_locked();
+    } else {
+      s_deck.reset(s_demo_n, esp_random());
+      demo_advance_locked();
+    }
+  }
+
+  // Pendant la démo l'humeur HA attend : elle revient à l'arrêt.
   const uint32_t v = pet::version();
-  if (v != s_version) {
+  if (!s_demo && v != s_version) {
     s_version = v;
     const pet::Snapshot snap = pet::snapshot();
     update_texts_locked(snap);
@@ -221,6 +333,23 @@ void frame_timer_cb(lv_timer_t *) {
     s_bg_pending = true;
     lv_obj_add_flag(s_no_pack, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(s_col, LV_OBJ_FLAG_HIDDEN);
+    if (s_demo && s_demo_waiting) {
+      // Texte posé avec l'image : la bulle et le personnage changent ensemble.
+      s_demo_waiting = false;
+      s_demo_fails = 0;
+      pet::Snapshot demo{};
+      demo.mood = s_anim.fallback ? pet_mood::kContent : s_anim.mood;
+      std::snprintf(demo.reason, sizeof demo.reason, "%s", s_anim.meta.name);
+      update_texts_locked(demo);
+    }
+  } else if (s_demo && s_demo_waiting && pet_pack::failure() != pet_pack::Failure::kNone) {
+    // Animation absente de ce pack : on passe à la suivante sans message.
+    s_demo_waiting = false;
+    if (++s_demo_fails >= kDemoMaxFails) {
+      stop_demo_locked();
+    } else {
+      demo_advance_locked();
+    }
   } else if (lv_obj_has_flag(s_no_pack, LV_OBJ_FLAG_HIDDEN)) {
     // Carte retirée, dossier absent ou pack illisible : l'animation déjà en
     // mémoire n'est plus celle demandée, on le dit plutôt que de la rejouer.
@@ -240,6 +369,11 @@ void frame_timer_cb(lv_timer_t *) {
     return;
   }
   s_frame = static_cast<uint16_t>((s_frame + 1) % s_anim.info.frame_count);
+  // Démo : une boucle complète par animation. La suivante se charge pendant
+  // que celle-ci continue, sans écran vide.
+  if (s_frame == 0 && s_demo && !s_demo_waiting) {
+    demo_advance_locked();
+  }
   const bool dec_ok = video_mjpeg::decode_frame(jpeg, jpeg_len, kSize, kSize, s_buf[s_back], s_cap[s_back]);
   // false pendant une session vidéo (moteur JPEG pris) : on saute l'image.
   // Hors session, l'image elle-même est refusée : la rejouer échouerait à
@@ -289,6 +423,11 @@ void cb_loaded(lv_event_t *) {
 // caméra par-dessus : rien ne tourne ni n'occupe la PSRAM hors de la page.
 void cb_unloaded(lv_event_t *) {
   lv_timer_pause(s_timer);
+  // La démo s'arrête avec la page (retour, sonnerie) ; à la prochaine ouverture
+  // la page repart sur l'humeur HA.
+  s_demo = false;
+  s_demo_waiting = false;
+  set_demo_label_locked();
   pet_pack::cancel();
   drop_anim();
   free_buffers_locked();
@@ -326,6 +465,8 @@ void create_screen() {
   lv_obj_set_pos(s_img, 64, 80);
   lv_obj_set_size(s_img, kSize, kSize);
   lv_obj_add_flag(s_img, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_add_flag(s_img, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(s_img, cb_img, LV_EVENT_CLICKED, nullptr);
 
   // Colonne de droite (x 752 -> 1232) en flex : la bulle grandit avec son
   // texte, la raison se place dessous sans calcul de position.
@@ -339,7 +480,8 @@ void create_screen() {
   lv_obj_set_style_pad_all(col, 0, 0);
   lv_obj_set_style_pad_row(col, 16, 0);
   lv_obj_set_pos(col, kColX, 100);
-  lv_obj_set_size(col, kColW, 800 - 100 - 40);
+  // Bas laissé libre pour le bouton Démo (64 px + marges).
+  lv_obj_set_size(col, kColW, 800 - 100 - 112);
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
 
   s_clock = lv_label_create(col);
@@ -388,6 +530,26 @@ void create_screen() {
 
   lv_obj_t *back = make_back_button(s_scr);
   lv_obj_align(back, LV_ALIGN_TOP_RIGHT, -24, 12);
+
+  {
+    const auto &p = ui::theme::active;
+    lv_obj_t *demo = lv_button_create(s_scr);
+    lv_obj_set_size(demo, LV_SIZE_CONTENT, 64);
+    lv_obj_set_style_pad_hor(demo, 24, 0);
+    lv_obj_set_style_radius(demo, 32, 0);
+    lv_obj_set_style_bg_color(demo, lv_color_hex(p.badge), 0);
+    lv_obj_set_style_bg_opa(demo, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(demo, 1, 0);
+    lv_obj_set_style_border_color(demo, lv_color_hex(p.hair), 0);
+    lv_obj_set_style_shadow_width(demo, 0, 0);
+    s_demo_lbl = lv_label_create(demo);
+    lv_obj_set_style_text_font(s_demo_lbl, &montserrat_fr_24, 0);
+    lv_obj_set_style_text_color(s_demo_lbl, lv_color_hex(p.ink), 0);
+    lv_obj_center(s_demo_lbl);
+    set_demo_label_locked();
+    lv_obj_align(demo, LV_ALIGN_BOTTOM_RIGHT, -24, -24);
+    lv_obj_add_event_cb(demo, cb_demo, LV_EVENT_CLICKED, nullptr);
+  }
 
   apply_bg_locked(ui::theme::active.dark_bg);
 
