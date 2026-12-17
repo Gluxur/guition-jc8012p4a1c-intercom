@@ -5,9 +5,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MOODS } from './src/moods.js';
 import { writeAnim } from './src/anim_format.js';
 import { renderFrame, wrapSvg, SIZE } from './src/render.js';
+import { validatePet } from './src/validate.js';
 
 const FPS = 15;
+const MAX_ANIM_BYTES = 2 * 1024 * 1024; // one .anim is loaded whole into PSRAM on the tablet
+const sizes = [];
 const here = dirname(fileURLToPath(import.meta.url));
+
+function fail(msg) {
+  console.error(`error: ${msg}`);
+  process.exit(1);
+}
 
 function parseArgs(argv) {
   const a = { out: 'out', pet: null, mood: null, testPack: false };
@@ -16,7 +24,7 @@ function parseArgs(argv) {
     else if (argv[i] === '--pet') a.pet = argv[++i];
     else if (argv[i] === '--mood') a.mood = argv[++i];
     else if (argv[i] === '--test-pack') a.testPack = true;
-    else throw new Error(`unknown argument ${argv[i]}`);
+    else fail(`unknown argument ${argv[i]}`);
   }
   return a;
 }
@@ -39,6 +47,7 @@ async function writeMood(dir, pet, mood, frames) {
   const buf = writeAnim(frames, { width: SIZE, height: SIZE, fps: FPS });
   const file = join(dir, `${mood}.anim`);
   await writeFile(file, buf);
+  sizes.push({ file, bytes: buf.length });
   console.log(`${file}  ${frames.length} frames  ${(buf.length / 1024).toFixed(1)} KiB`);
 }
 
@@ -58,7 +67,6 @@ async function buildPet(out, pet, only) {
   for (const mood of MOODS) {
     if (only && mood !== only) continue;
     const def = pet.moods[mood];
-    if (!def) throw new Error(`${pet.id}: missing mood ${mood}`);
     const n = Math.round(def.duration * FPS);
     const frames = [];
     for (let i = 0; i < n; i++) frames.push(await renderFrame(wrapSvg(def.frame(i / FPS), pet.bg)));
@@ -67,10 +75,27 @@ async function buildPet(out, pet, only) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+if (args.mood && !MOODS.includes(args.mood)) fail(`unknown mood "${args.mood}" (expected one of: ${MOODS.join(', ')})`);
 if (args.testPack) {
   await buildTestPack(args.out);
 } else {
-  const pets = (await loadPets()).filter((p) => !args.pet || p.id === args.pet);
-  if (pets.length === 0) console.log('nothing to build (no pets in src/pets/)');
+  const all = await loadPets();
+  if (all.length === 0) fail('no pets in src/pets/');
+  const pets = all.filter((p) => !args.pet || p.id === args.pet);
+  if (pets.length === 0) fail(`unknown pet "${args.pet}" (available: ${all.map((p) => p.id).join(', ')})`);
+  // Validate every selected pet before writing anything.
+  for (const pet of pets) {
+    try { validatePet(pet); } catch (e) { fail(e.message); }
+  }
   for (const pet of pets) await buildPet(args.out, pet, args.mood);
+}
+
+if (sizes.length) {
+  const total = sizes.reduce((a, s) => a + s.bytes, 0);
+  const kib = (b) => `${(b / 1024).toFixed(1)} KiB`;
+  const min = Math.min(...sizes.map((s) => s.bytes));
+  const max = Math.max(...sizes.map((s) => s.bytes));
+  console.log(`${sizes.length} files  min ${kib(min)}  max ${kib(max)}  total ${(total / 1048576).toFixed(2)} MiB`);
+  const big = sizes.filter((s) => s.bytes > MAX_ANIM_BYTES);
+  if (big.length) fail(`over 2 MiB (lower the quality or the duration of these moods):\n  ${big.map((s) => s.file).join('\n  ')}`);
 }
