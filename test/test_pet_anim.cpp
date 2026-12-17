@@ -100,3 +100,17 @@ TEST(PetAnim, FrameIndexOutOfRange) {
 }
 
 } // namespace
+
+// Offset + longueur dépassent 2^32 : une somme 32 bits reviendrait dans le
+// fichier. Doit être refusé, pas lu.
+TEST(PetAnim, RejectsOffsetWrapAround) {
+  auto b = two_frames();
+  b[24] = 0xff; b[25] = 0xff; b[26] = 0xff; b[27] = 0xff; // offset image 1 = 0xFFFFFFFF
+  EXPECT_FALSE(parse(b));
+}
+
+TEST(PetAnim, RejectsZeroLengthFrame) {
+  auto b = two_frames();
+  b[28] = 0; // longueur image 1 = 0
+  EXPECT_FALSE(parse(b));
+}
