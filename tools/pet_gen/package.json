@@ -1,0 +1,15 @@
+{
+  "name": "pet_gen",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Generates the virtual pet animation packs (.anim) for the tablet's microSD card",
+  "scripts": {
+    "test": "node --test",
+    "build": "node build.js --out out"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "sharp": "0.34.5"
+  }
+}

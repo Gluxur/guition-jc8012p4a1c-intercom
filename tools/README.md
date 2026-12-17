@@ -28,3 +28,19 @@ exit; it never lands in the repository.
 The script assumes the default Windows install of the ESP-IDF VS Code
 extension (`C:\esp\v6.0.1\esp-idf`, `C:\Espressif\tools`). Adjust the paths at
 the top of the script for another layout.
+
+## pet_gen/
+
+Node generator for the virtual pet animation packs (`.anim` files, JPEG frames, 640×640 at 15 fps).
+
+```
+cd tools/pet_gen
+npm install
+node --test                          # unit tests
+node build.js --out out              # all pets, all 40 moods
+node build.js --out out --pet bloup --mood sad   # a single animation
+node build.js --out out --test-pack  # solid red pack "test" for colour checks on the tablet
+```
+
+Copy the content of `out/pets/` to `/sdcard/pets/` on the microSD card (one folder per pet:
+`pet.json` + one `<mood>.anim` per mood). `out/` is not committed.
