@@ -681,6 +681,51 @@ bool render_still(const uint8_t *jpeg, size_t len) {
   return true;
 }
 
+bool decode_frame(const uint8_t *jpeg, size_t len, uint8_t *dst, size_t cap) {
+  if (s_dec == nullptr || jpeg == nullptr || len == 0 || dst == nullptr) {
+    return false;
+  }
+  // Le moteur est unique et la session live l'occupe en continu : pas de
+  // décodage de pet pendant un appel.
+  if (streaming()) {
+    return false;
+  }
+  jpeg_decode_picture_info_t info = {};
+  if (jpeg_decoder_get_info(jpeg, len, &info) != ESP_OK) {
+    return false;
+  }
+  // Le décodeur écrit TOUT le rectangle aligné 16 px ; on refuse une image
+  // non alignée plutôt que de gérer un stride que l'appelant n'attend pas.
+  if ((info.width & 15u) != 0 || (info.height & 15u) != 0) {
+    return false;
+  }
+  if ((size_t)info.width * info.height * 2 > cap) {
+    return false;
+  }
+  jpeg_decode_cfg_t dcfg = {};
+  dcfg.output_format = JPEG_DECODE_OUT_FORMAT_RGB565;
+  // RGB (et non BGR comme les chemins panneau) : LVGL lit RGB565 standard.
+  dcfg.rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_RGB;
+  dcfg.conv_std = JPEG_YUV_RGB_CONV_STD_BT601;
+  uint32_t out_size = 0;
+  return jpeg_decoder_process(s_dec, &dcfg, jpeg, len, dst, cap, &out_size) ==
+         ESP_OK;
+}
+
+uint8_t *alloc_frame(size_t bytes, size_t *got) {
+  jpeg_decode_memory_alloc_cfg_t oc = {JPEG_DEC_ALLOC_OUTPUT_BUFFER};
+  size_t g = 0;
+  auto *p = static_cast<uint8_t *>(jpeg_alloc_decoder_mem(bytes, &oc, &g));
+  if (got != nullptr) {
+    *got = (p != nullptr) ? g : 0;
+  }
+  return p;
+}
+
+void free_frame(uint8_t *p) {
+  free(p); // jpeg_alloc_decoder_mem -> free (pas heap_caps_free)
+}
+
 void release_still() {
   if (streaming()) {
     return; // s_out appartient au chemin chaud tant qu'une session tourne
