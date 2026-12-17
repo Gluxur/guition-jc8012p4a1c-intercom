@@ -181,6 +181,8 @@ std::atomic<uint32_t> s_next_call_id{1};
 // to the clients already subscribed.
 struct Watch {
   char entity_id[128];
+  // Attribut HA à suivre (champ 2 du 39) ; vide = l'état de l'entité.
+  char attribute[64];
   bool pending;
 };
 Watch s_watches[kMaxHaWatches] = {};
@@ -837,14 +839,19 @@ void on_set_key(Client &c, esphome_pb::Reader &r) {
 void send_all_watches(Client &c) {
   for (size_t i = 0; i < kMaxHaWatches && !c.closing; i++) {
     char id[sizeof(Watch::entity_id)];
+    char attr[sizeof(Watch::attribute)];
     taskENTER_CRITICAL(&s_watch_mux);
     memcpy(id, s_watches[i].entity_id, sizeof id);
+    memcpy(attr, s_watches[i].attribute, sizeof attr);
     taskEXIT_CRITICAL(&s_watch_mux);
     if (id[0] == '\0') {
       continue;
     }
     esphome_pb::Writer w = writer();
     w.str(1, id);
+    if (attr[0] != '\0') {
+      w.str(2, attr);
+    }
     send_written(c, kSubscribeHaStateResponse, w);
   }
 }
@@ -857,11 +864,13 @@ void flush_watches() {
   }
   for (size_t i = 0; i < kMaxHaWatches; i++) {
     char id[sizeof(Watch::entity_id)];
+    char attr[sizeof(Watch::attribute)];
     bool pending;
     taskENTER_CRITICAL(&s_watch_mux);
     pending = s_watches[i].pending;
     s_watches[i].pending = false;
     memcpy(id, s_watches[i].entity_id, sizeof id);
+    memcpy(attr, s_watches[i].attribute, sizeof attr);
     taskEXIT_CRITICAL(&s_watch_mux);
     if (!pending || id[0] == '\0') {
       continue;
@@ -870,6 +879,9 @@ void flush_watches() {
       if (c.fd >= 0 && c.sub_ha_states && !c.closing) {
         esphome_pb::Writer w = writer();
         w.str(1, id);
+        if (attr[0] != '\0') {
+          w.str(2, attr);
+        }
         send_written(c, kSubscribeHaStateResponse, w);
       }
     }
@@ -1844,14 +1856,18 @@ bool fire_event(const char *name, const Kv *data, size_t n) {
                        nullptr);
 }
 
-void watch_ha_state(uint8_t slot, const char *entity_id) {
+void watch_ha_state(uint8_t slot, const char *entity_id,
+                    const char *attribute) {
   if (slot >= kMaxHaWatches) {
     return;
   }
   char copy[sizeof(Watch::entity_id)];
+  char attr[sizeof(Watch::attribute)];
   snprintf(copy, sizeof copy, "%s", entity_id != nullptr ? entity_id : "");
+  snprintf(attr, sizeof attr, "%s", attribute != nullptr ? attribute : "");
   taskENTER_CRITICAL(&s_watch_mux);
   memcpy(s_watches[slot].entity_id, copy, sizeof copy);
+  memcpy(s_watches[slot].attribute, attr, sizeof attr);
   s_watches[slot].pending = copy[0] != '\0';
   taskEXIT_CRITICAL(&s_watch_mux);
   s_watch_pending.store(true);

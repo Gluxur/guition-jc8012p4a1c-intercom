@@ -169,13 +169,15 @@ void log_line(const char *line, size_t len);
 
 // --- Home Assistant states -------------------------------------------------
 
-inline constexpr size_t kMaxHaWatches = 4;
+inline constexpr size_t kMaxHaWatches = 6;
 
 // Asks every connected HA (and every later one) to push the state of
 // `entity_id`, now and on each change, to Config::on_ha_state. Slot-based so
 // a reconfigured entity replaces the old one. Empty id = slot cleared. The id
-// is copied (<= 127 characters). Safe from any task.
-void watch_ha_state(uint8_t slot, const char *entity_id);
+// is copied (<= 127 characters). `attribute` (<= 63 characters, empty = the
+// entity state) asks for one attribute instead. Safe from any task.
+void watch_ha_state(uint8_t slot, const char *entity_id,
+                    const char *attribute = "");
 
 // --- Home Assistant actions -------------------------------------------------
 
