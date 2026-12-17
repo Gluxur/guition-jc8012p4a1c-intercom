@@ -26,6 +26,12 @@ encryption key is provisioned by HA). Everything stays on your LAN, no cloud.
 
 ## Features
 
+**Virtual pet** (page on the tablet)
+- Animated character (10 packs, 40 moods each) read from the SD card, driven by a
+  single Home Assistant sensor (`sensor.pet_mood`, with optional `message` and
+  `reason` attributes). Generic sensor example:
+  [docs/pet-mood-example.yaml](docs/pet-mood-example.yaml).
+
 **Calls**
 - Doorbell from Home Assistant (a "Sonner" button) → camera screen opens + ringtone.
 - **Gate button** (any HA `cover.*`): open / close / stop from the camera
@@ -115,6 +121,7 @@ host.
 | Document | Content |
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | Toolchain, build, flash, first configuration, SD card |
+| [docs/pet-mood-example.yaml](docs/pet-mood-example.yaml) | Commented Home Assistant template sensor for the virtual pet's mood (placeholder entities), checked by `test/ha_templates/check_pet_mood.py` |
 | [docs/server-setup.md](docs/server-setup.md) | go2rtc, adopting the device in Home Assistant, entities and automations |
 | [docs/architecture.md](docs/architecture.md) | Code layout, tasks and cores, video / audio pipelines |
 | [docs/hardware-notes.md](docs/hardware-notes.md) | **ESP32-P4 pitfalls measured on this board** — read before touching sdkconfig or the BSP |

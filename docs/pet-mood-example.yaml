@@ -1,0 +1,153 @@
+# Exemple générique : capteur d'humeur du animal virtuel, à adapter à ta maison.
+#
+# À coller dans configuration.yaml / templates.yaml (clé `template:`), puis
+# renseigner `sensor.pet_mood` dans l'entité « Entité humeur » de la page
+# appareil HA de la tablette.
+#
+# Tous les entity_id ci-dessous sont des PLACEHOLDERS : remplace-les par les
+# tiens, ou supprime la ligne d'une humeur qui ne t'intéresse pas (remplace sa
+# condition par `false`). Les 40 humeurs sont listées, dans l'ordre de priorité
+# décidé ici (côté HA) et non dans le firmware.
+#
+# Contrat avec la tablette :
+#   - état  = un id d'humeur (voir la liste), tout id inconnu = `content`
+#   - attribut `message` : texte de la bulle, '' = la tablette affiche sa phrase
+#     par défaut (i18n)
+#   - attribut `reason`  : petite ligne d'explication, '' si aucune
+#   `message` et `reason` sont TOUJOURS publiés (chaîne vide plutôt que
+#   supprimés) : HA ne pousse pas un attribut retiré, la tablette garderait
+#   sinon une bulle périmée.
+#
+# Priorité (de la plus forte à la plus faible) :
+#   alarmes > événements tablette > maison et piscine > rue > présence >
+#   météo > heure et calendrier > content.
+# Une humeur reste au moins 20 s : une humeur de priorité plus faible ne la
+# remplace qu'après ce délai (une plus forte la remplace tout de suite).
+#
+# Vérification hors HA :
+#   pip install jinja2 pyyaml
+#   python test/ha_templates/check_pet_mood.py docs/pet-mood-example.yaml \
+#       test/ha_templates/pet_mood_cases.json --require-all-moods
+
+template:
+  - trigger:
+      # Toute entité lue plus bas (liste à garder alignée avec les conditions).
+      - trigger: state
+        entity_id:
+          - binary_sensor.smoke_detector
+          - binary_sensor.smoke_detector_battery_low
+          - binary_sensor.pool_pump_error
+          - binary_sensor.pool_box_connectivity
+          - sensor.tablet_wifi_signal
+          - binary_sensor.tablet_ringing
+          - binary_sensor.tablet_missed_call
+          - switch.tablet_do_not_disturb
+          - update.tablet_firmware
+          - cover.garage_door
+          - cover.gate
+          - light.hallway
+          - binary_sensor.washing_machine_done
+          - binary_sensor.washing_machine_spinning
+          - binary_sensor.hot_water_anomaly
+          - sensor.upstairs_temperature
+          - light.kitchen
+          - sensor.staircase_trips
+          - media_player.tv
+          - input_boolean.holiday_mode
+          - sensor.pool_water_temperature
+          - binary_sensor.pool_frost_protection
+          - binary_sensor.pool_ph_redox_out_of_range
+          - binary_sensor.street_camera_person
+          - binary_sensor.tablet_presence
+          - weather.home
+          - sun.sun
+          - calendar.birthdays
+          - input_boolean.tv_scene
+      # Les conditions qui dépendent de l'heure (nuit, saison, délais).
+      - trigger: time_pattern
+        minutes: "/1"
+      # Réévalue quand l'humeur courante a tenu 20 s : c'est ce qui laisse
+      # passer une humeur plus faible en attente, sans autre événement.
+      - trigger: state
+        entity_id: sensor.pet_mood
+        for: "00:00:20"
+    variables:
+      # Une ligne par humeur : (id, condition, message, raison). Premier vrai =
+      # humeur affichée, donc l'ordre de la liste EST la priorité.
+      rules: >-
+        {%- set h = now().hour -%}
+        {%- set wd = now().weekday() -%}
+        {%- set temp = state_attr('weather.home', 'temperature') | float(10) -%}
+        {%- set wind = state_attr('weather.home', 'wind_speed') | float(0) -%}
+        {%- set wx = states('weather.home') -%}
+        {%- set night = h >= 23 or h < 6 -%}
+        {{ [
+          ('panic', is_state('binary_sensor.smoke_detector', 'on'), 'Ça sent la fumée !', 'détecteur de fumée'),
+          ('worried', is_state('binary_sensor.pool_pump_error', 'on') or is_state('binary_sensor.pool_box_connectivity', 'off'), '', 'pompe piscine en erreur'),
+          ('lost', states('sensor.tablet_wifi_signal') | float(0) < -75 and states('sensor.tablet_wifi_signal') | float(0) != 0, '', 'Wi-Fi faible'),
+
+          ('excited', is_state('binary_sensor.tablet_ringing', 'on'), '', 'on sonne'),
+          ('sad', is_state('binary_sensor.tablet_missed_call', 'on'), '', 'appel manqué'),
+          ('shush', is_state('switch.tablet_do_not_disturb', 'on'), '', 'ne pas déranger'),
+          ('building', is_state('update.tablet_firmware', 'on') and state_attr('update.tablet_firmware', 'in_progress') == true, '', 'mise à jour en cours'),
+
+          ('shiver', (is_state('cover.garage_door', 'open') and (now() - states['cover.garage_door'].last_changed).total_seconds() > 300) or (is_state('cover.gate', 'open') and (now() - states['cover.gate'].last_changed).total_seconds() > 300), 'J\'ai froid…', 'garage ou portail ouvert'),
+          ('sick', is_state('light.hallway', 'on') and (now() - states['light.hallway'].last_changed).total_seconds() > 7200, '', 'lumière restée allumée'),
+          ('tired', is_state('binary_sensor.smoke_detector_battery_low', 'on'), '', 'pile du détecteur de fumée'),
+          ('impatient', is_state('binary_sensor.washing_machine_done', 'on'), '', 'machine à laver à vider'),
+          ('dance', is_state('binary_sensor.washing_machine_spinning', 'on'), '', 'machine à laver en essorage'),
+          ('soaked', is_state('binary_sensor.hot_water_anomaly', 'on'), '', 'consommation d\'eau chaude anormale'),
+          ('sweaty', states('sensor.upstairs_temperature') | float(0) > 27, '', 'étage trop chaud'),
+          ('snack', is_state('light.kitchen', 'on') and night, '', 'cuisine allumée la nuit'),
+          ('out_of_breath', states('sensor.staircase_trips') | float(0) > 20, '', 'beaucoup d\'escaliers'),
+          ('popcorn', is_state('media_player.tv', 'playing') and is_state('input_boolean.tv_scene', 'on'), '', 'scène télé'),
+          ('homesick', is_state('input_boolean.holiday_mode', 'on'), '', 'mode vacances'),
+          ('swimsuit', states('sensor.pool_water_temperature') | float(0) > 26, '', 'eau à plus de 26 °C'),
+          ('penguin', is_state('binary_sensor.pool_frost_protection', 'on'), '', 'protection hors-gel'),
+          ('nauseous', is_state('binary_sensor.pool_ph_redox_out_of_range', 'on'), '', 'pH ou redox hors plage'),
+
+          ('curious', is_state('binary_sensor.street_camera_person', 'on'), '', 'personne dans la rue'),
+
+          ('hello', is_state('binary_sensor.tablet_presence', 'on') and (now() - states['binary_sensor.tablet_presence'].last_changed).total_seconds() < 60, '', 'quelqu\'un arrive'),
+          ('asleep', night, '', 'nuit'),
+          ('bored', is_state('binary_sensor.tablet_presence', 'off') and (now() - states['binary_sensor.tablet_presence'].last_changed).total_seconds() > 86400, '', 'personne depuis longtemps'),
+
+          ('umbrella', wx in ['rainy', 'pouring'], '', 'il pleut'),
+          ('beanie', temp <= 0, '', 'gel'),
+          ('sunglasses', wx == 'sunny' and temp > 25, '', 'grand soleil'),
+          ('windswept', wind > 50, '', 'vent fort'),
+          ('hiding', wx in ['lightning', 'lightning-rainy'], '', 'orage'),
+          ('sunset', state_attr('sun.sun', 'rising') == false and state_attr('sun.sun', 'elevation') | float(90) < 6 and state_attr('sun.sun', 'elevation') | float(90) > -2, '', 'coucher de soleil'),
+
+          ('party', is_state('calendar.birthdays', 'on'), 'Joyeux anniversaire !', 'anniversaire'),
+          ('new_year', (now().month == 12 and now().day == 31) or (now().month == 1 and now().day == 1), 'Bonne année !', 'nouvel an'),
+          ('prankster', now().month == 4 and now().day == 1, '', '1er avril'),
+          ('pumpkin', now().month == 10 and now().day == 31, '', 'Halloween'),
+          ('yawn', 6 <= h < 8, '', 'réveil'),
+          ('coffee', wd < 5 and 8 <= h < 10, '', 'matin de semaine'),
+          ('lazy', wd == 6 and 13 <= h < 18, '', 'dimanche après-midi'),
+          ('santa', now().month == 12, '', 'décembre'),
+        ] }}
+      # Humeur déjà affichée et depuis combien de temps (`this` = ce capteur).
+      current: "{{ this.state if this is defined and this.state is defined else 'unknown' }}"
+      age: "{{ (now() - this.last_changed).total_seconds() if this is defined and this.last_changed is defined else 9999 }}"
+      # Résultat final : [humeur, message, raison].
+      pick: >-
+        {%- set all = rules | list -%}
+        {%- set names = all | map(attribute=0) | list -%}
+        {%- set active = all | selectattr(1) | list -%}
+        {%- set best = active[0] if active else ('content', true, '', '') -%}
+        {%- set cur = names.index(current) if current in names else -1 -%}
+        {%- set bi = names.index(best[0]) if best[0] in names else names | length -%}
+        {%- if cur >= 0 and age < 20 and bi > cur -%}
+          {{ [all[cur][0], all[cur][2], all[cur][3]] }}
+        {%- else -%}
+          {{ [best[0], best[2], best[3]] }}
+        {%- endif -%}
+    sensor:
+      - name: Pet mood
+        unique_id: pet_mood
+        state: "{{ pick[0] }}"
+        attributes:
+          message: "{{ pick[1] }}"
+          reason: "{{ pick[2] }}"
