@@ -49,7 +49,7 @@ TEST_CASE("pet decode: JPEG rouge -> RGB565 0xF800 (little-endian, pas d'octets 
   TEST_ASSERT_GREATER_OR_EQUAL(kBytes, got);
 
   const size_t len = static_cast<size_t>(kRedEnd - kRedStart);
-  TEST_ASSERT_TRUE(video_mjpeg::decode_frame(kRedStart, len, dst, got));
+  TEST_ASSERT_TRUE(video_mjpeg::decode_frame(kRedStart, len, 640, 640, dst, got));
 
   uint16_t px;
   memcpy(&px, dst + (320 * 640 + 320) * 2, sizeof(px));
@@ -70,7 +70,7 @@ TEST_CASE("pet decode: refuse pendant une session", "[pet]") {
 
   s_streaming = true;
   const size_t len = static_cast<size_t>(kRedEnd - kRedStart);
-  TEST_ASSERT_FALSE(video_mjpeg::decode_frame(kRedStart, len, dst, got));
+  TEST_ASSERT_FALSE(video_mjpeg::decode_frame(kRedStart, len, 640, 640, dst, got));
   s_streaming = false;
 
   video_mjpeg::free_frame(dst);

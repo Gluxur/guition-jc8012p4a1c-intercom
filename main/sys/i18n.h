@@ -269,6 +269,7 @@ enum class Str : uint16_t {
   // --- Page animal. kPetMood<i> : ligne par défaut de l'humeur d'index i
   // (ordre de pet_mood::kIds), montrée quand HA n'envoie pas de `message`.
   kPetNoPack,
+  kPetNoAnim,
   kPetMood0,
   kPetMood1,
   kPetMood2,

@@ -681,7 +681,7 @@ bool render_still(const uint8_t *jpeg, size_t len) {
   return true;
 }
 
-bool decode_frame(const uint8_t *jpeg, size_t len, uint8_t *dst, size_t cap) {
+bool decode_frame(const uint8_t *jpeg, size_t len, uint32_t width, uint32_t height, uint8_t *dst, size_t cap) {
   if (s_dec == nullptr || jpeg == nullptr || len == 0 || dst == nullptr) {
     return false;
   }
@@ -695,8 +695,9 @@ bool decode_frame(const uint8_t *jpeg, size_t len, uint8_t *dst, size_t cap) {
     return false;
   }
   // Le décodeur écrit TOUT le rectangle aligné 16 px ; on refuse une image
-  // non alignée plutôt que de gérer un stride que l'appelant n'attend pas.
-  if ((info.width & 15u) != 0 || (info.height & 15u) != 0) {
+  // non alignée ou d'une autre taille plutôt que de gérer un stride que
+  // l'appelant n'attend pas. 0x0 : pas de SOF0, get_info réussit quand même.
+  if (info.width != width || info.height != height || (info.width & 15u) != 0 || (info.height & 15u) != 0) {
     return false;
   }
   if ((size_t)info.width * info.height * 2 > cap) {

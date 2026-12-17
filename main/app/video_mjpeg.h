@@ -75,10 +75,11 @@ void release_still();
 // écrit dans le framebuffer DSI, ici on alimente un lv_image). `dst` vient d'alloc_frame()
 // (le décodeur exige ses propres contraintes d'alignement/cache) et `cap` est
 // la capacité réellement obtenue. false si pas de moteur, JPEG illisible,
-// dimensions non alignées, buffer trop petit, ou session en cours (le moteur
-// matériel est unique : le flux live a la priorité). À appeler hors tâche de
-// rendu ; pas de mutex, un seul appelant à la fois (la page animal).
-bool decode_frame(const uint8_t *jpeg, size_t len, uint8_t *dst, size_t cap);
+// dimensions autres que width x height (le stride de `dst` en dépend), buffer
+// trop petit, ou session en cours (le moteur matériel est unique : le flux
+// live a la priorité). À appeler hors tâche de rendu ; pas de mutex, un seul
+// appelant à la fois (la page animal).
+bool decode_frame(const uint8_t *jpeg, size_t len, uint32_t width, uint32_t height, uint8_t *dst, size_t cap);
 
 // Buffer de sortie pour decode_frame, alloué par jpeg_alloc_decoder_mem.
 // `*got` = capacité réelle (>= bytes). nullptr si l'allocation échoue.

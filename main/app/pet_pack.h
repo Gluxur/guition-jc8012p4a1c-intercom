@@ -50,10 +50,12 @@ struct Loaded {
 // prêt, ou échec : le fichier et son repli sont absents ou corrompus).
 [[nodiscard]] bool take(Loaded *out);
 
-// La dernière demande s'est terminée sans animation : carte ou dossier absent,
-// pet.json illisible, humeur ET content.anim absents ou corrompus. Remis à
-// false par request() et cancel().
-[[nodiscard]] bool failed();
+// Pourquoi la dernière demande s'est terminée sans animation. kNoPack : carte
+// ou dossier absent, pet.json illisible. kNoAnim : le pack existe mais
+// l'humeur ET content.anim sont absents ou corrompus. Remis à kNone par
+// request() et cancel().
+enum class Failure : uint8_t { kNone, kNoPack, kNoAnim };
+[[nodiscard]] Failure failure();
 
 // Libère un tampon rendu par take().
 void release(const uint8_t *data);

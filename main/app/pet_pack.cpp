@@ -8,6 +8,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -30,6 +31,10 @@ constexpr size_t kMaxAnimBytes = 4u * 1024 * 1024;
 constexpr size_t kMaxMetaBytes = 2048;
 // Pendant un appel on ne touche pas à la SD : on re-teste à cette cadence.
 constexpr TickType_t kBusyRetry = pdMS_TO_TICKS(500);
+// Un .anim (jusqu'à 2 Mo) est lu par blocs : entre deux blocs on vérifie qu'un
+// appel n'a pas commencé (contrôleur SDMMC partagé avec le Wi-Fi) et que
+// l'humeur n'a pas changé. Un seul fread bloquerait ~100-300 ms sans recours.
+constexpr size_t kReadChunk = 128 * 1024;
 
 SemaphoreHandle_t s_mu = nullptr;
 TaskHandle_t s_task = nullptr;
@@ -43,12 +48,29 @@ struct Pending {
 Pending s_pending{};
 Loaded s_ready{};
 bool s_ready_valid = false;
-bool s_failed = false;
+Failure s_failure = Failure::kNone;
 // Incrémenté par request() et cancel() : un chargement dont la génération a
 // changé pendant la lecture est périmé et jeté sans être publié.
 uint32_t s_gen = 0;
 
 void free_buf(const uint8_t *p) { heap_caps_free(const_cast<uint8_t *>(p)); }
+
+// Lecture d'un .anim à interrompre : génération attendue, et pourquoi on a
+// lâché (appel en cours) pour que la boucle remette la demande en attente.
+struct Abort {
+  uint32_t gen;
+  bool by_call;
+};
+
+// True s'il faut lâcher la lecture en cours.
+bool should_abort(Abort *ab) {
+  if (camera_session::active()) {
+    ab->by_call = true;
+    return true;
+  }
+  sys::MutexLock lk(s_mu);
+  return ab->gen != s_gen;
+}
 
 // Sous s_mu.
 void drop_ready_locked() {
@@ -73,9 +95,9 @@ bool valid_id(const char *id) {
   return true;
 }
 
-// Lit tout `path` en PSRAM. nullptr si absent, trop gros, vide ou lecture
-// partielle. *len = taille lue.
-uint8_t *read_file(const char *path, size_t max_bytes, size_t *len) {
+// Lit tout `path` en PSRAM. nullptr si absent, trop gros, vide, lecture
+// partielle ou interrompue (`ab` non nul). *len = taille lue.
+uint8_t *read_file(const char *path, size_t max_bytes, size_t *len, Abort *ab = nullptr) {
   FILE *f = fopen(path, "rb");
   if (!f) {
     return nullptr;
@@ -95,12 +117,24 @@ uint8_t *read_file(const char *path, size_t max_bytes, size_t *len) {
       ESP_LOGW(TAG, "PSRAM insuffisante pour %ld octets", sz);
       break;
     }
-    if (fread(buf, 1, static_cast<size_t>(sz), f) != static_cast<size_t>(sz)) {
+    size_t done = 0;
+    const size_t total = static_cast<size_t>(sz);
+    while (done < total) {
+      if (ab && should_abort(ab)) {
+        break;
+      }
+      const size_t n = (total - done < kReadChunk) ? total - done : kReadChunk;
+      if (fread(buf + done, 1, n, f) != n) {
+        break;
+      }
+      done += n;
+    }
+    if (done != total) {
       free_buf(buf);
       buf = nullptr;
       break;
     }
-    *len = static_cast<size_t>(sz);
+    *len = total;
   } while (false);
   fclose(f);
   return buf;
@@ -121,16 +155,18 @@ bool read_meta(const char *id, pet_pack_parse::Meta *m) {
 
 // Charge et valide <id>/<mood_name>.anim. Données non fiables : pet_anim::parse
 // borne tout par `len` avant qu'on rende le tampon.
-bool load_one(const char *id, const char *mood_name, Loaded *out) {
+bool load_one(const char *id, const char *mood_name, Loaded *out, Abort *ab) {
   char path[112];
   snprintf(path, sizeof path, "%s/%s/%s.anim", cfg::sd::kPetsDir, id, mood_name);
   size_t len = 0;
-  uint8_t *buf = read_file(path, kMaxAnimBytes, &len);
+  uint8_t *buf = read_file(path, kMaxAnimBytes, &len, ab);
   if (!buf) {
     return false;
   }
   pet_anim::Info info{};
-  if (!pet_anim::parse(buf, len, &info)) {
+  // Taille d'image = celle du pack (640, validée dans pet.json) : la page
+  // décode dans des tampons de cette taille avec ce stride.
+  if (!pet_anim::parse(buf, len, &info) || info.width != out->meta.size || info.height != out->meta.size) {
     ESP_LOGW(TAG, "%s corrompu", path);
     free_buf(buf);
     return false;
@@ -166,12 +202,15 @@ void loader_task(void *) {
         continue;
       }
 
+      const int64_t t0 = esp_timer_get_time();
       Loaded res{};
       res.mood = req.mood;
+      Abort ab{gen, false};
       // Id vide OU périmé (pack retiré de la carte depuis le choix enregistré
       // dans Configuration) : premier pack de la carte, sinon la page afficherait
       // « aucun pack » alors que la carte en contient.
       bool ok = req.id[0] && read_meta(req.id, &res.meta);
+      bool have_pack = false;
       if (!ok && !camera_session::active()) {
         Entry pets[kMaxPets];
         if (list(pets, kMaxPets) > 0) {
@@ -179,10 +218,11 @@ void loader_task(void *) {
           ok = read_meta(req.id, &res.meta);
         }
       }
+      have_pack = ok;
       if (ok) {
-        ok = !camera_session::active() && load_one(req.id, pet_mood::kIds[req.mood], &res);
-        if (!ok && req.mood != pet_mood::kContent && !camera_session::active()) {
-          ok = load_one(req.id, pet_mood::kIds[pet_mood::kContent], &res);
+        ok = !camera_session::active() && load_one(req.id, pet_mood::kIds[req.mood], &res, &ab);
+        if (!ok && !ab.by_call && req.mood != pet_mood::kContent && !camera_session::active()) {
+          ok = load_one(req.id, pet_mood::kIds[pet_mood::kContent], &res, &ab);
           res.fallback = ok;
         }
       }
@@ -191,12 +231,25 @@ void loader_task(void *) {
       if (gen != s_gen) {
         // Une demande plus récente (ou cancel) est arrivée pendant la lecture.
         if (ok) free_buf(res.data);
+      } else if (!ok && (ab.by_call || camera_session::active())) {
+        // Appel arrivé pendant la lecture : ce n'est pas un échec du pack. La
+        // demande repart en attente (sans écraser une plus récente) et sera
+        // relue après l'appel.
+        if (!s_pending.has) {
+          s_pending = req;
+          s_pending.has = true;
+        }
       } else if (ok) {
+        // Une ligne par chargement (pas par image) : la durée de lecture SD est
+        // la mesure qui dit si une humeur change à temps.
+        ESP_LOGI(TAG, "%s/%s : %u Ko, %u images, %lld ms%s", req.id, pet_mood::kIds[res.mood],
+                 static_cast<unsigned>(res.len / 1024), static_cast<unsigned>(res.info.frame_count),
+                 static_cast<long long>((esp_timer_get_time() - t0) / 1000), res.fallback ? " (repli content)" : "");
         drop_ready_locked();
         s_ready = res;
         s_ready_valid = true;
       } else {
-        s_failed = true;
+        s_failure = have_pack ? Failure::kNoAnim : Failure::kNoPack;
         ESP_LOGW(TAG, "%s/%s : aucune animation", req.id[0] ? req.id : "(aucun pack)", pet_mood::kIds[req.mood]);
       }
     }
@@ -264,7 +317,7 @@ void request(const char *pet_id, uint8_t mood) {
     snprintf(s_pending.id, sizeof s_pending.id, "%s", pet_id);
     s_pending.mood = mood;
     s_gen++;
-    s_failed = false;
+    s_failure = Failure::kNone;
     drop_ready_locked(); // périmé : il répondait à une demande plus ancienne
   }
   xTaskNotifyGive(s_task);
@@ -284,12 +337,12 @@ bool take(Loaded *out) {
   return true;
 }
 
-bool failed() {
+Failure failure() {
   if (!s_mu) {
-    return false;
+    return Failure::kNone;
   }
   sys::MutexLock lk(s_mu);
-  return s_failed;
+  return s_failure;
 }
 
 void release(const uint8_t *data) {
@@ -305,7 +358,7 @@ void cancel() {
   sys::MutexLock lk(s_mu);
   s_pending.has = false;
   s_gen++;
-  s_failed = false;
+  s_failure = Failure::kNone;
   drop_ready_locked();
 }
 

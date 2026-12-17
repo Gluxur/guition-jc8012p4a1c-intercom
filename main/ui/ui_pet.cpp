@@ -2,6 +2,7 @@
 
 #include "ui.h"
 
+#include "app/camera_session.h"
 #include "app/pet.h"
 #include "app/pet_anim.h"
 #include "app/pet_mood.h"
@@ -186,7 +187,8 @@ void update_texts_locked(const pet::Snapshot &snap) {
 // vaut au prochain changement d'humeur ou à la prochaine ouverture.
 void request_mood(uint8_t mood) { pet_pack::request(prefs::pet_id(), mood); }
 
-void show_no_pack_locked() {
+void show_no_pack_locked(Str msg) {
+  lv_label_set_text(s_no_pack, i18n::t(msg));
   drop_anim();
   lv_obj_add_flag(s_img, LV_OBJ_FLAG_HIDDEN);
   // Le message centré passerait sous la bulle : la colonne s'efface.
@@ -219,10 +221,13 @@ void frame_timer_cb(lv_timer_t *) {
     s_bg_pending = true;
     lv_obj_add_flag(s_no_pack, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(s_col, LV_OBJ_FLAG_HIDDEN);
-  } else if (pet_pack::failed() && lv_obj_has_flag(s_no_pack, LV_OBJ_FLAG_HIDDEN)) {
+  } else if (lv_obj_has_flag(s_no_pack, LV_OBJ_FLAG_HIDDEN)) {
     // Carte retirée, dossier absent ou pack illisible : l'animation déjà en
     // mémoire n'est plus celle demandée, on le dit plutôt que de la rejouer.
-    show_no_pack_locked();
+    const pet_pack::Failure f = pet_pack::failure();
+    if (f != pet_pack::Failure::kNone) {
+      show_no_pack_locked(f == pet_pack::Failure::kNoPack ? Str::kPetNoPack : Str::kPetNoAnim);
+    }
   }
 
   if (!s_has_anim || !s_buf[0] || !s_buf[1]) {
@@ -235,8 +240,16 @@ void frame_timer_cb(lv_timer_t *) {
     return;
   }
   s_frame = static_cast<uint16_t>((s_frame + 1) % s_anim.info.frame_count);
+  const bool dec_ok = video_mjpeg::decode_frame(jpeg, jpeg_len, kSize, kSize, s_buf[s_back], s_cap[s_back]);
   // false pendant une session vidéo (moteur JPEG pris) : on saute l'image.
-  if (!video_mjpeg::decode_frame(jpeg, jpeg_len, s_buf[s_back], s_cap[s_back])) {
+  // Hors session, l'image elle-même est refusée : la rejouer échouerait à
+  // chaque tour (jusqu'à 2 s de délai matériel dans la tâche LVGL).
+  if (!dec_ok && !camera_session::active()) {
+    ESP_LOGW(TAG, "image %u illisible : animation abandonnée", static_cast<unsigned>(s_frame));
+    show_no_pack_locked(Str::kPetNoAnim);
+    return;
+  }
+  if (!dec_ok) {
     ESP_LOGD(TAG, "image %u non décodée", static_cast<unsigned>(s_frame));
     return;
   }

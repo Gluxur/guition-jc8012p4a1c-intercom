@@ -231,6 +231,7 @@ inline constexpr Entry kStrings[] = {
     {S::kHaEntRing, "Sonner"},
     // --- Page animal (humeurs dans l'ordre de pet_mood::kIds)
     {S::kPetNoPack, "Aucun animal sur la carte SD — copiez le dossier pets/ à la racine"},
+    {S::kPetNoAnim, "Animation absente ou illisible sur la carte SD — recopiez le dossier de cet animal"},
     {S::kPetMood0, "Brrr, j'ai froid !"}, // shiver
     {S::kPetMood1, "Je ne me sens pas bien..."}, // sick
     {S::kPetMood2, "Au secours !"}, // panic
