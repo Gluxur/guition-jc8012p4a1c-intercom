@@ -175,7 +175,14 @@ esp_err_t h_up(httpd_req_t *req) {
 
   // Crée les dossiers manquants : un pack /sdcard/pets/<id>/ se pose fichier
   // par fichier, sans étape « mkdir » séparée. EEXIST est le cas normal.
-  for (char *p = path + strlen(cfg::sd::kMountPoint) + 1; *p; ++p) {
+  // sanitize() accepte "/sdcard" tout court : on part de la fin du point de
+  // montage et on saute le '/' seulement s'il existe, sinon on lirait au-delà
+  // du NUL.
+  char *p = path + strlen(cfg::sd::kMountPoint);
+  if (*p == '/') {
+    ++p;
+  }
+  for (; *p; ++p) {
     if (*p == '/') {
       *p = '\0';
       mkdir(path, 0775);
