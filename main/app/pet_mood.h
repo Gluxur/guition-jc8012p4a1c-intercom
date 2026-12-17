@@ -21,7 +21,8 @@ extern const char *const kIds[kCount];
 void copy_utf8(const char *in, char *out, size_t cap);
 
 // Valeur d'attribut `message`/`reason` : comme copy_utf8, mais "None" (ce que
-// HA envoie pour un attribut absent) donne "".
+// HA envoie pour un attribut absent) donne "", et … ’ ‘ “ ” deviennent leur
+// équivalent ASCII (absents des polices).
 void copy_attr(const char *in, char *out, size_t cap);
 
 // Quelle valeur surveillée un état poussé représente. kOther : autre entité

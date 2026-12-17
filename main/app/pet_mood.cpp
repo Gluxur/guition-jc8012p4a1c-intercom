@@ -46,7 +46,45 @@ void copy_utf8(const char *in, char *out, size_t cap) {
 }
 
 void copy_attr(const char *in, char *out, size_t cap) {
-  copy_utf8(in != nullptr && strcmp(in, "None") == 0 ? nullptr : in, out, cap);
+  if (out == nullptr || cap == 0) {
+    return;
+  }
+  out[0] = 0;
+  if (in == nullptr || strcmp(in, "None") == 0) {
+    return;
+  }
+  // Les polices montserrat_fr (cf. main/fonts) n'ont ni « … » ni les
+  // apostrophes/guillemets typographiques, que HA et les claviers produisent
+  // d'eux-mêmes : sans équivalent ASCII la bulle afficherait une case vide.
+  const size_t n = strlen(in);
+  size_t i = 0, o = 0;
+  while (i < n) {
+    const auto c = static_cast<uint8_t>(in[i]);
+    const char *rep = nullptr;
+    size_t len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
+    if (i + len > n) {
+      break; // séquence coupée en fin de chaîne : jetée
+    }
+    if (len == 3 && c == 0xE2 && static_cast<uint8_t>(in[i + 1]) == 0x80) {
+      switch (static_cast<uint8_t>(in[i + 2])) {
+      case 0xA6: rep = "..."; break;
+      case 0x98:
+      case 0x99: rep = "'"; break;
+      case 0x9C:
+      case 0x9D: rep = "\""; break;
+      default: break;
+      }
+    }
+    const char *src = rep ? rep : in + i;
+    const size_t out_len = rep ? strlen(rep) : len;
+    if (o + out_len > cap - 1) {
+      break; // caractère entier ou rien
+    }
+    memcpy(out + o, src, out_len);
+    o += out_len;
+    i += len;
+  }
+  out[o] = 0;
 }
 
 Field classify(const char *watched_id, const char *entity_id, const char *attribute) {

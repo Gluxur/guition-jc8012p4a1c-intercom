@@ -76,6 +76,34 @@ TEST(PetMood, AbsentAttributeIsEmpty) {
   EXPECT_STREQ(out, "None !");
 }
 
+// Les polices montserrat_fr n'ont ni U+2026 ni les guillemets/apostrophes
+// typographiques : sans conversion la bulle affiche une case vide.
+TEST(PetMood, AttributeTypographyMapsToFontGlyphs) {
+  char out[32];
+  pet_mood::copy_attr("J\xE2\x80\x99" "ai froid\xE2\x80\xA6", out, sizeof out);
+  EXPECT_STREQ(out, "J'ai froid...");
+  pet_mood::copy_attr("\xE2\x80\x9C" "hey\xE2\x80\x9D \xE2\x80\x98" "a\xE2\x80\x99", out, sizeof out);
+  EXPECT_STREQ(out, "\"hey\" 'a'");
+  // Accents (dans la police) intacts.
+  pet_mood::copy_attr("\xC3\xA9t\xC3\xA9", out, sizeof out);
+  EXPECT_STREQ(out, "\xC3\xA9t\xC3\xA9");
+}
+
+TEST(PetMood, AttributeCutKeepsWholeCharacters) {
+  // "..." ne rentre pas en entier : rien de la suite, pas de demi-remplacement.
+  char out[6];
+  pet_mood::copy_attr("ab\xE2\x80\xA6", out, sizeof out);
+  EXPECT_STREQ(out, "ab...");
+  char small[5];
+  pet_mood::copy_attr("ab\xE2\x80\xA6", small, sizeof small);
+  EXPECT_STREQ(small, "ab");
+  pet_mood::copy_attr("a\xC3\xA9\xC3\xA9", small, sizeof small);
+  EXPECT_STREQ(small, "a\xC3\xA9");
+  // Séquence coupée en fin de chaîne (valeur HA tronquée en amont) : jetée.
+  pet_mood::copy_attr("ab\xE2\x80", out, sizeof out);
+  EXPECT_STREQ(out, "ab");
+}
+
 TEST(PetMood, ClassifyIgnoresOtherEntity) {
   using F = pet_mood::Field;
   EXPECT_EQ(pet_mood::classify("sensor.pet_mood", "sensor.pet_mood", ""), F::kState);
