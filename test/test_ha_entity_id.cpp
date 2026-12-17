@@ -77,12 +77,14 @@ TEST(HaEntityId, PatternAgreesWithNormalize) {
       {"cover", ha_entity_id::kCoverPattern},
       {"weather", ha_entity_id::kWeatherPattern},
       {"calendar", ha_entity_id::kCalendarPattern},
+      {"sensor", ha_entity_id::kSensorPattern},
   };
   const char *inputs[] = {
       "",          "   ",          " cover.portail ", "cover.portail",
       "Cover.Portail", "light.x",  "cover.",          "cover",
       "cover.port-ail", "cover.a b", "weather.forecast_home",
-      "calendar.home", "coverx.y", "cover.x_1",
+      "calendar.home", "coverx.y", "cover.x_1", "sensor.pet_mood",
+      "input_text.pet_mood", "sensor.", " sensor.x ",
   };
   for (const Case &c : cases) {
     const std::regex re(c.pattern);

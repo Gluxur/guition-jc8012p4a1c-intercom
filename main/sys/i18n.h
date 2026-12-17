@@ -258,6 +258,7 @@ enum class Str : uint16_t {
   kHaEntGateEntity,
   kHaEntWeatherEntity,
   kHaEntCalendarEntity,
+  kHaEntPetMoodEntity,
   kHaEntFirmware,
   kHaEntOtaStatus,
   kHaEntInCall,

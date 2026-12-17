@@ -31,7 +31,7 @@ constexpr char kBetaKey[] = "beta";
 constexpr char kPresCapKey[] = "pres_cap";
 constexpr char kVoiceKey[] = "voice";
 // Indexées par HaEntity. <= 15 caractères (limite NVS).
-constexpr const char *kEntityKeys[] = {"ent_gate", "ent_weather", "ent_cal"};
+constexpr const char *kEntityKeys[] = {"ent_gate", "ent_weather", "ent_cal", "ent_pet"};
 constexpr size_t kEntityCount = sizeof(kEntityKeys) / sizeof(kEntityKeys[0]);
 
 // Écrit par la tâche LVGL (page Configuration), lu par la tâche de l'API
@@ -98,8 +98,11 @@ const char *entity_default(size_t i) {
     return cfg::kHaGateEntity;
   case 1:
     return cfg::kHaWeatherEntity;
-  default:
+  case 2:
     return cfg::kHaCalendarEntity;
+  default:
+    // Capteur d\'humeur du compagnon : pas un secret, même id pour tout le monde.
+    return "sensor.pet_mood";
   }
 }
 

@@ -163,7 +163,7 @@ void set_language(i18n::Lang lang);
 // depuis la page de l'appareil dans HA (entités texte, app/ha_api). Appliqués
 // à chaud. Clé absente : défaut compilé (cfg::kHa*Entity, surchargeable dans
 // app_secrets.h) ; chaîne vide stockée = entité volontairement non configurée.
-enum class HaEntity : uint8_t { kGate, kWeather, kCalendar };
+enum class HaEntity : uint8_t { kGate, kWeather, kCalendar, kPetMood };
 
 // Copie sous verrou : écrit par la tâche de l'API, lu par les tâches de fetch
 // météo/agenda et par app/gate. Sûr depuis n'importe quelle tâche.

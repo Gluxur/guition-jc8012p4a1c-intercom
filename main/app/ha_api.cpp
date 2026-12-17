@@ -16,6 +16,7 @@
 #include "app/call_history.h"
 #include "app/camera_session.h"
 #include "app/gate.h"
+#include "app/pet.h"
 #include "app/ha_entity_id.h"
 #include "app/presence.h"
 #include "app/screenshot.h"
@@ -368,6 +369,10 @@ void g_calendar_id(char *o, size_t c) {
   prefs::ha_entity(prefs::HaEntity::kCalendar, o, c);
 }
 
+void g_pet_mood_id(char *o, size_t c) {
+  prefs::ha_entity(prefs::HaEntity::kPetMood, o, c);
+}
+
 void s_gate_id(const char *v) {
   if (set_entity_text(prefs::HaEntity::kGate, "cover", v)) {
     char id[ha_entity_id::kMax];
@@ -380,6 +385,20 @@ void s_weather_id(const char *v) {
 }
 void s_calendar_id(const char *v) {
   (void)set_entity_text(prefs::HaEntity::kCalendar, "calendar", v);
+}
+void s_pet_mood_id(const char *v) {
+  if (set_entity_text(prefs::HaEntity::kPetMood, "sensor", v)) {
+    char id[ha_entity_id::kMax];
+    prefs::ha_entity(prefs::HaEntity::kPetMood, id, sizeof id);
+    pet::set_entity(id);
+  }
+}
+
+// Un seul hook côté API, deux consommateurs : chacun filtre sur ses propres
+// entités surveillées.
+void on_ha_state_all(const char *entity_id, const char *attribute, const char *state) {
+  gate::on_ha_state(entity_id, attribute, state);
+  pet::on_ha_state(entity_id, attribute, state);
 }
 
 // --- Table ---------------------------------------------------------------------
@@ -638,6 +657,15 @@ const Entity kEntities[] = {
      .set_text = s_calendar_id,
      .max_len = ha_entity_id::kMax - 1,
      .pattern = ha_entity_id::kCalendarPattern},
+    {.kind = Kind::kText,
+     .object_id = "pet_mood_entity",
+     .name = Str::kHaEntPetMoodEntity,
+     .icon = "mdi:emoticon-outline",
+     .category = Category::kConfig,
+     .get_text = g_pet_mood_id,
+     .set_text = s_pet_mood_id,
+     .max_len = ha_entity_id::kMax - 1,
+     .pattern = ha_entity_id::kSensorPattern},
     {.kind = Kind::kSwitch,
      .object_id = "beta_channel",
      .name = Str::kHaEntBetaChannel,
@@ -704,7 +732,7 @@ void init(const Hooks &hooks) {
   s_cfg.entity_count = sizeof(kEntities) / sizeof(kEntities[0]);
   s_cfg.busy = busy;
   s_cfg.on_ha_ready = on_ha_ready;
-  s_cfg.on_ha_state = gate::on_ha_state;
+  s_cfg.on_ha_state = on_ha_state_all;
   s_cfg.voice = voice_assist::hooks();
   if (!esphome_api::start(s_cfg)) {
     ESP_LOGE(TAG, "ESPHome API not started: Home Assistant cannot reach the board");

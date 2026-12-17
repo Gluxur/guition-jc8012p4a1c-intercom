@@ -249,6 +249,7 @@ inline constexpr Entry kStrings[] = {
     {S::kHaEntGateEntity, "Entite portail"},
     {S::kHaEntWeatherEntity, "Entite meteo"},
     {S::kHaEntCalendarEntity, "Entite agenda"},
+    {S::kHaEntPetMoodEntity, "Entité humeur animal"},
     {S::kHaEntFirmware, "Firmware"},
     {S::kHaEntOtaStatus, "Statut OTA"},
     {S::kHaEntInCall, "Appel en cours"},

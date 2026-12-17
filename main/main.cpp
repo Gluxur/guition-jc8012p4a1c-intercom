@@ -11,6 +11,7 @@
 
 #include "app_config.h"
 #include "app/gate.h"
+#include "app/pet.h"
 #include "app/audio_pipeline.h"
 #include "app/call_history.h"
 #include "app/camera_session.h"
@@ -445,6 +446,7 @@ extern "C" void app_main(void) {
   // subscription request, or the gate's state is only asked for at the next
   // reconnection.
   gate::init();
+  pet::init();
 
   // Caméra de présence AVANT la validation OTA : une image qui planterait dès
   // l'init du CSI ou du capteur doit encore pouvoir revenir en arrière. Après

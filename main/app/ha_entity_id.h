@@ -28,5 +28,6 @@ inline constexpr size_t kMax = 128;
 inline constexpr const char *kCoverPattern = "^ *(cover\\.[a-z0-9_]+)? *$";
 inline constexpr const char *kWeatherPattern = "^ *(weather\\.[a-z0-9_]+)? *$";
 inline constexpr const char *kCalendarPattern = "^ *(calendar\\.[a-z0-9_]+)? *$";
+inline constexpr const char *kSensorPattern = "^ *(sensor\\.[a-z0-9_]+)? *$";
 
 } // namespace ha_entity_id
