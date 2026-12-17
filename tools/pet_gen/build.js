@@ -3,12 +3,15 @@ import { readdir, mkdir, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { MOODS } from './src/moods.js';
-import { writeAnim } from './src/anim_format.js';
-import { renderFrame, wrapSvg, SIZE } from './src/render.js';
+import { writeAnim, ANIM_HEADER_SIZE } from './src/anim_format.js';
+import { renderFrame, renderPng, encodeJpeg, wrapSvg, SIZE, QUALITY } from './src/render.js';
 import { validatePet } from './src/validate.js';
 
 const FPS = 15;
 const MAX_ANIM_BYTES = 2 * 1024 * 1024; // one .anim is loaded whole into PSRAM on the tablet
+// Busy moods (many shapes, gradients) go over the budget at QUALITY: they step
+// down until they fit. Flat-colour art stays clean down to ~60.
+const FALLBACK_QUALITIES = [78, 70, 62];
 const sizes = [];
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -43,12 +46,17 @@ async function writePetJson(dir, pet) {
   await writeFile(join(dir, 'pet.json'), JSON.stringify(meta, null, 2) + '\n');
 }
 
-async function writeMood(dir, pet, mood, frames) {
+async function writeMood(dir, pet, mood, frames, quality = QUALITY) {
   const buf = writeAnim(frames, { width: SIZE, height: SIZE, fps: FPS });
   const file = join(dir, `${mood}.anim`);
   await writeFile(file, buf);
   sizes.push({ file, bytes: buf.length });
-  console.log(`${file}  ${frames.length} frames  ${(buf.length / 1024).toFixed(1)} KiB`);
+  const q = quality === QUALITY ? '' : `  quality ${quality}`;
+  console.log(`${file}  ${frames.length} frames  ${(buf.length / 1024).toFixed(1)} KiB${q}`);
+}
+
+function animBytes(frames) {
+  return ANIM_HEADER_SIZE + frames.length * 8 + frames.reduce((a, f) => a + f.length, 0);
 }
 
 async function buildTestPack(out) {
@@ -68,9 +76,16 @@ async function buildPet(out, pet, only) {
     if (only && mood !== only) continue;
     const def = pet.moods[mood];
     const n = Math.round(def.duration * FPS);
-    const frames = [];
-    for (let i = 0; i < n; i++) frames.push(await renderFrame(wrapSvg(def.frame(i / FPS), pet.bg)));
-    await writeMood(dir, pet, mood, frames);
+    const pngs = [];
+    for (let i = 0; i < n; i++) pngs.push(renderPng(wrapSvg(def.frame(i / FPS), pet.bg)));
+    let quality = QUALITY;
+    let frames = await Promise.all(pngs.map((p) => encodeJpeg(p, quality)));
+    for (const q of FALLBACK_QUALITIES) {
+      if (animBytes(frames) <= MAX_ANIM_BYTES) break;
+      quality = q;
+      frames = await Promise.all(pngs.map((p) => encodeJpeg(p, quality)));
+    }
+    await writeMood(dir, pet, mood, frames, quality);
   }
 }
 

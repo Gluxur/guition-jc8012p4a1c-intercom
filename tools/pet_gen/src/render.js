@@ -8,8 +8,18 @@ export function wrapSvg(inner, bg, size = SIZE) {
     `<rect width="640" height="640" fill="${bg}"/>${inner}</svg>`;
 }
 
-// Inner SVG (viewBox 0 0 640 640) -> JPEG. 4:4:4 keeps flat-colour edges clean.
-export async function renderFrame(svg, { size = SIZE, quality = 85 } = {}) {
-  const png = new Resvg(svg, { fitTo: { mode: 'width', value: size } }).render();
-  return sharp(png.asPng()).jpeg({ quality, chromaSubsampling: '4:4:4' }).toBuffer();
+export const QUALITY = 85;
+
+export function renderPng(svg, { size = SIZE } = {}) {
+  return new Resvg(svg, { fitTo: { mode: 'width', value: size } }).render().asPng();
+}
+
+// 4:4:4 keeps flat-colour edges clean.
+export function encodeJpeg(png, quality = QUALITY) {
+  return sharp(png).jpeg({ quality, chromaSubsampling: '4:4:4' }).toBuffer();
+}
+
+// Inner SVG (viewBox 0 0 640 640) -> JPEG.
+export async function renderFrame(svg, { size = SIZE, quality = QUALITY } = {}) {
+  return encodeJpeg(renderPng(svg, { size }), quality);
 }
