@@ -105,8 +105,7 @@ const char *entity_default(size_t i) {
   case 2:
     return cfg::kHaCalendarEntity;
   default:
-    // Capteur d\'humeur du compagnon : pas un secret, même id pour tout le monde.
-    return "sensor.pet_mood";
+    return cfg::kHaPetMoodEntity;
   }
 }
 
