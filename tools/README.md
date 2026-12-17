@@ -44,3 +44,27 @@ node build.js --out out --test-pack  # solid red pack "test" for colour checks o
 
 Copy the content of `out/pets/` to `/sdcard/pets/` on the microSD card (one folder per pet:
 `pet.json` + one `<mood>.anim` per mood). `out/` is not committed.
+
+`build.js` checks every selected pet first (all 40 moods present, no unknown mood, each loop
+2–4 s, `bg` as `#rrggbb`) and stops with a message naming the pet and mood before writing
+anything. It prints the size of each file and fails if one goes over 2 MiB (the tablet loads a
+whole `.anim` into PSRAM).
+
+### Characters
+
+One module per character in `src/pets/<id>.js` (`export default { id, name: {fr, en}, bg, moods }`,
+each mood `{ duration, frame(t) }` returning the inner SVG of a 640×640 frame). Shared drawing
+helpers (eyes, mouths, particles, accessories, easing) live in `src/kit.js`; characters draw in
+the 200-unit space of the mock-ups and `kit.mood()` scales it to 640 and makes the loop close.
+
+### Preview
+
+```
+npx http-server tools/pet_gen      # from the repository root
+```
+
+Open `http://localhost:8080/preview/`: pick a pet, every mood plays at 15 fps on the pack
+background, click one to enlarge it.
+
+Without a browser, `node sheet.js --pet bloup` writes contact sheets to `out/sheets/bloup/`
+(per mood: 5 frames spread over the loop and the last frame, which must flow into the first).
