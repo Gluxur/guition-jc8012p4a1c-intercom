@@ -32,6 +32,19 @@
 4. SD card removed while the page is open, or no `pets/` folder → clear on-screen message, Settings row disabled, no crash. Check in Task 9 / 10.
 5. HA attribute longer than the buffer or split inside a UTF-8 sequence → truncated on a character boundary, never garbage glyphs. Test in Task 4.
 
+## Working on the tablet without the user
+
+The implementer does every on-target step alone, over Wi-Fi (no USB):
+
+- Build with `.\run.ps1` (build only), then flash over Wi-Fi with the file server, as in `docs/maintenance.md` "Over Wi-Fi with the built-in file server": switch on the tablet's "Serveur de fichiers" in HA, `curl -X POST --data-binary @build/esp32_p4_webrtc_cam.bin "http://<ip>/api/up?path=/sdcard/fw_new.bin"`, `curl -X POST "http://<ip>/api/ota?path=/sdcard/fw_new.bin"`, then remove the file. The tablet IP is on its HA device page.
+- Copy packs to the card with the same `/api/up?path=/sdcard/pets/<id>/<file>` endpoint (a small loop in `tools/pet_gen/upload.ps1`, created in Task 9).
+- See the screen: HA diagnostic button "capture current page" (`screenshot::request_current`) writes `/sdcard/shots/<lang>_<page>.bmp`; download it with the file server and look at it.
+- Logs: HA device logs or `aioesphomeapi-logs` (see `docs/maintenance.md`).
+- Switch the file server off when a task ends.
+- `test_apps/` (Unity) needs USB: tests are written there, but on-target checks in this plan go through the production firmware and screenshots.
+
+**The user reviews the animations once, at the end (Task 15).** Until then, the implementer judges each character in the preview itself and moves on.
+
 ---
 
 ### Task 1: Generator skeleton, `.anim` writer, build CLI
@@ -58,7 +71,7 @@ Expected: FAIL (modules missing).
 
 - [ ] **Step 3: Implement `moods.js`, `anim_format.js`, `render.js`, `build.js`**
 
-`render.js`: wrap the inner SVG in `<svg viewBox="0 0 640 640" width="640" height="640">` with a full-size rect of the character's `bg`, rasterise with `@resvg/resvg-js`, encode with `sharp(...).jpeg({quality, chromaSubsampling:'4:4:4'})` (4:4:4 keeps flat-colour edges clean; default quality 85). `build.js --out <dir> [--pet <id>] [--mood <id>]`: loads `src/pets/*.js`, for each mood renders `round(duration*15)` frames at `t = i/15`, writes `<out>/pets/<id>/<mood>.anim` and `pet.json`, prints one line per file with size.
+`render.js`: wrap the inner SVG in `<svg viewBox="0 0 640 640" width="640" height="640">` with a full-size rect of the character's `bg`, rasterise with `@resvg/resvg-js`, encode with `sharp(...).jpeg({quality, chromaSubsampling:'4:4:4'})` (4:4:4 keeps flat-colour edges clean; default quality 85). `build.js --out <dir> [--pet <id>] [--mood <id>]`: loads `src/pets/*.js`, for each mood renders `round(duration*15)` frames at `t = i/15`, writes `<out>/pets/<id>/<mood>.anim` and `pet.json`, prints one line per file with size. `--test-pack` writes `<out>/pets/test/` (name "Test", bg `#ff0000`, all 40 moods = 30 solid `#ff0000` frames) for colour checks on the tablet.
 
 - [ ] **Step 4: Run the tests**
 
@@ -101,9 +114,9 @@ Bloup = the teal blob of the 2026-12-17 mock-up (`.superpowers/brainstorm/1769-1
 Run: `node --test && node build.js --out out --pet bloup`
 Expected: PASS; 40 `.anim` files + `pet.json` under `out/pets/bloup/`, each ≤ 2 MB (print sizes; a file above 2 MB means lowering quality for that mood).
 
-- [ ] **Step 5: User review in the preview**
+- [ ] **Step 5: Self-review in the preview**
 
-Open the preview, show the user all 40 Bloup moods. Adjust until approved.
+Open the preview (Chrome tools), watch all 40 Bloup moods; each must read as its mood without the label, and loop without a jump. Fix what does not. The user's review comes in Task 15.
 
 - [ ] **Step 6: Commit**
 
@@ -294,8 +307,9 @@ Expected: FAIL (`pet_anim.h` missing).
   ```
 
 - [ ] **Step 1: Failing on-target test** — `decode_frame` on the vector: returns true, pixel (320,320) as RGB565 is within ±1 per channel of `0xF800`; with `video_mjpeg` streaming probe forced true it returns false.
-- [ ] **Step 2: Run** `pwsh test_apps/run.ps1` → FAIL. **Step 3: implement** (same `jpeg_decoder_process` as `render_still`, `rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_RGB` — confirm against the vector, LVGL wants RGB). **Step 4: run → PASS.**
-- [ ] **Step 5: Commit** — `feat(pet): decode JPEG frames into a buffer`
+- [ ] **Step 2: Implement** (same `jpeg_decoder_process` as `render_still`, `rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_RGB`; LVGL wants RGB, the panel path uses BGR). The Unity test stays for a later USB run; it is not run now.
+- [ ] **Step 3: Check colours on target through Task 9** — a test pack `out/pets/test/` (pet `test`, every mood = 30 frames of solid `#ff0000`, made by `build.js --test-pack`) shown on the page; screenshot shows red, not blue (a BGR mix-up swaps them).
+- [ ] **Step 4: Commit** — `feat(pet): decode JPEG frames into a buffer`
 
 ---
 
@@ -303,6 +317,7 @@ Expected: FAIL (`pet_anim.h` missing).
 
 **Files:**
 - Create: `main/ui/ui_pet.h`, `main/ui/ui_pet.cpp`
+- Create: `tools/pet_gen/upload.ps1` (`-Ip <ip> -Pet <id>`: uploads `out/pets/<id>/*` through the file server `/api/up`, then lists the folder with `/api/ls`)
 - Modify: `main/ui/ui.h` (`kPageNames` + `"animal"`), `main/ui/ui.cpp` (home tile row 1 column 3, `open_page_async` case 5, `current_page`), `main/ui/icons.h` (paw icon, if the font has one; else an existing glyph), `main/CMakeLists.txt`, i18n files
 
 **Interfaces:**
@@ -338,8 +353,8 @@ Behaviour: layout on 1280×800 — character 640×640 at left (x 64, y 80), righ
 - Modify: `docs/hardware-notes.md` (new "Pet page" section with the numbers)
 
 - [ ] **Step 1:** Page open 10 min with mood changes every 30 s: record `CPU:` per core, PSRAM free min, load time per `.anim` (log at load end, `ESP_LOGI` once per load is fine), decode time per frame (average over 1 s, logged once per 10 s at `ESP_LOGD`… switched to `ESP_LOGI` only for this measurement, then back).
-- [ ] **Step 2:** Wake word still triggers from the pet page (5 tries out of 5 with the same distance as the reference in `docs/superpowers/handoffs/2026-11-29-voice-assistant-wake-word.md`).
-- [ ] **Step 3 (Review Focus 3):** ring from HA while a mood change is loading: call opens normally, `MJPEG` log line shows no drop compared to a ring from the home page; no SD read logged after the session starts.
+- [ ] **Step 2:** Wake word pipeline still runs on the pet page: its periodic score/mic-level log lines keep their cadence and no "late" / overflow warning appears (the spoken test is the user's, Task 15).
+- [ ] **Step 3 (Review Focus 3):** ring from HA (the tablet's "Sonner" button) while a mood change is loading: call opens normally, `MJPEG` log line shows no drop compared to a ring from the home page; no SD read logged after the session starts.
 - [ ] **Step 4:** If core use on the pet page exceeds 30 % or frames drop below 15 fps, stop and report to the user before going on.
 - [ ] **Step 5: Commit** — `docs(pet): measurements on the tablet`
 
@@ -381,6 +396,14 @@ Repeat for `toitou`, `piquou`, `bip`, `minou`, `glacon`, `flotti`, `picot`, `hul
 **Files:** Create `tools/pet_gen/src/pets/<id>.js` (+ shared accessories into `kit.js` when a second pet needs them).
 
 - [ ] **Step 1:** `node --test` → `pets.test.js` covers the new module automatically; write the module until PASS.
-- [ ] **Step 2:** Build, sizes ≤ 2 MB per file; user review in the preview; adjust until approved.
+- [ ] **Step 2:** Build, sizes ≤ 2 MB per file; self-review in the preview as in Task 2 Step 5.
 - [ ] **Step 3:** Copy to the card, check 3 moods on the tablet.
 - [ ] **Step 4: Commit** — `feat(pet): <Name>'s 40 moods`
+
+---
+
+### Task 15: User review and hand-over
+
+- [ ] **Step 1:** Open the preview for the user (all 10 pets × 40 moods) and list what was measured in Task 11.
+- [ ] **Step 2:** Ask the user to check on the tablet what the implementer could not: the wake word still triggers from the pet page (5 tries out of 5 at the usual distance), and the page looks right in the entrance light.
+- [ ] **Step 3:** Apply the user's corrections (one commit per pet touched), rebuild, re-upload the changed packs.
