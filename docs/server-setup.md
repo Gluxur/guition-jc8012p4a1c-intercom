@@ -260,19 +260,26 @@ removed the continuous Wi-Fi load.
      log says which model loaded (`ww: modèle de la carte SD : "…"` or
      `ww: modèle intégré : "…"`). openWakeWord in HA is only used if the
      tablet cannot load any model.
-   - **Speech-to-text**: Speech-to-Phrase for a fixed set of commands (fast,
-     French, cannot invent sentences), Whisper for free sentences. Small
-     Whisper models (`auto` on a CPU VM) hallucinate French sentences from
-     room noise ("Je vous remercie…"). Both download their model from
-     `huggingface.co`: HA's DNS must resolve it (an AdGuard upstream that
-     answers REFUSED leaves Speech-to-Phrase without its French model).
+   - **Speech-to-text**: the Whisper app, model `auto`, language `fr`. Recent
+     versions then use Fluid Speech Pro (local, free) instead of a small
+     Whisper model, which used to invent French sentences from room noise.
+     Measured 2026-12-28 on synthetic voices, 5 ordinary commands × 2 voices:
+     10/10 in quiet and 7/10 with speech in the background (5 dB), against
+     2/10 and 0/10 for Speech-to-Phrase. It writes unusual names its own way
+     ("maison dodo" → "maison d'Odo"): add the variants you see on the tablet
+     to the automation's Sentence trigger. Models come from `huggingface.co`:
+     HA's DNS must resolve it.
    - The tablet asks HA for noise suppression level 2 and auto gain 31 dBFS
      on every run (`esphome_voice::kAudioSettings`). It helps against steady
      noise; TV dialogue still keeps the VAD open (seen: 9 s instead of 2 s),
      so turn the TV down to give a command.
    - Text-to-speech is optional: the tablet plays no sound, but with a TTS
      engine (Piper, French voice) it shows HA's answer text; without one it
-     only shows "C'est fait".
+     only shows "C'est fait". What HA understood stays on screen above the
+     answer.
+   - A command that switches the tablet's screen off dims it to 15 % and
+     blanks it 5 s later, so the answer can be read. Touch, wake word or call
+     cancel it.
 4. Commands:
    - "ferme les volets à l'étage": built-in intent; "étage" must exist as a
      **floor** (or area) in HA, with the covers assigned to it.

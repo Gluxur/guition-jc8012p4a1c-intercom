@@ -28,8 +28,12 @@ bool init();
 // Le son de la pièce part réellement vers HA (témoin micro de la barre d'état).
 [[nodiscard]] bool streaming();
 
-// Dernier retour à afficher : copie le texte (NUL-terminé) et rend son
+// Dernier retour à afficher : copie le texte et la phrase comprise par HA
+// (vide si aucune), tous deux NUL-terminés et de `cap` octets, et rend son
 // numéro de séquence, qui change à chaque nouveau retour. Toute tâche.
-voice_logic::Fb feedback(char *text, size_t cap, uint32_t *seq);
+voice_logic::Fb feedback(char *text, char *heard, size_t cap, uint32_t *seq);
+
+// Un retour est affiché (bandeau). Toute tâche.
+[[nodiscard]] bool feedback_visible();
 
 } // namespace voice_assist

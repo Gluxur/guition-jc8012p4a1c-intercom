@@ -7,6 +7,7 @@
 #include "esp_err.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "lvgl.h"
@@ -85,6 +86,13 @@ public:
   /** Blank the panel without touching the stored brightness. For power-off /
    * deep sleep only — set_backlight(0) would persist the blanking. */
   void backlight_off();
+
+  /** Dim now, blank after `delay_ms`: leaves time to read the last message.
+   * display_on() is false from the start, so whatever wakes a dark panel
+   * (touch, wake word, call, HA) also works while dimmed; any other backlight
+   * call cancels the pending blanking. Nothing is persisted. No-op when the
+   * panel is already dark. Single caller task (HA API server). */
+  void backlight_off_delayed(uint8_t dim_pct, uint32_t delay_ms);
 
   /** Apply a brightness WITHOUT persisting it and without overwriting the
    * remembered value. For transient states only: HA screen-off, full
@@ -635,6 +643,10 @@ private:
    * task (touch wake), the ESPHome API task (HA light entity) and cam_defer /
    * cam_stop (full brightness during a call). */
   std::atomic<bool> display_on_{true};
+  /* Extinction différée armée ; retirée par toute autre écriture du
+   * rétroéclairage (sonnerie, toucher...), qui l'emporte donc sur le timer. */
+  std::atomic<bool> off_pending_{false};
+  esp_timer_handle_t off_timer_ = nullptr;
 
   /* Wake-on-touch and its one-shot swallow latch. Both are read and written
    * only from the LVGL task (handle_touch_read, cb_power_off), hence plain

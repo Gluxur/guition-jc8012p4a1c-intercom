@@ -1322,6 +1322,7 @@ void Bsp::set_backlight(uint8_t brightness_pct, bool persist) {
 }
 
 void Bsp::apply_backlight_duty(uint8_t brightness_pct) {
+  off_pending_.store(false);
   const uint32_t duty = (static_cast<uint32_t>(brightness_pct) * 8191U) / 100U;
   ledc_set_duty(LEDC_LOW_SPEED_MODE, kLedcChannel, duty);
   ledc_update_duty(LEDC_LOW_SPEED_MODE, kLedcChannel);
@@ -1334,6 +1335,42 @@ void Bsp::backlight_off() {
   // subsequent boot — the board would come back dark with no way to fix it
   // from the screen.
   apply_backlight_duty(0);
+}
+
+void Bsp::backlight_off_delayed(uint8_t dim_pct, uint32_t delay_ms) {
+  if (!display_on()) {
+    return; // déjà éteint (ou en train) : ne pas rallumer pour baisser
+  }
+  if (off_timer_ == nullptr) {
+    const esp_timer_create_args_t args = {
+        .callback =
+            [](void *arg) {
+              auto *self = static_cast<Bsp *>(arg);
+              if (self->off_pending_.exchange(false)) {
+                self->apply_backlight_duty(0);
+              }
+            },
+        .arg = this,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "bl_off",
+        .skip_unhandled_events = true,
+    };
+    if (esp_timer_create(&args, &off_timer_) != ESP_OK) {
+      ESP_LOGE(TAG, "timer d'extinction non créé : extinction immédiate");
+      off_timer_ = nullptr;
+      backlight_off();
+      return;
+    }
+  }
+  // Timer d'une extinction annulée encore en vol : il couperait trop tôt.
+  esp_timer_stop(off_timer_);
+  apply_backlight_duty(dim_pct < backlight_pct_ ? dim_pct : backlight_pct_);
+  display_on_.store(false, std::memory_order_relaxed);
+  off_pending_.store(true);
+  if (esp_timer_start_once(off_timer_, delay_ms * 1000ULL) != ESP_OK) {
+    ESP_LOGE(TAG, "timer d'extinction non armé : extinction immédiate");
+    backlight_off();
+  }
 }
 
 void Bsp::set_backlight_temporary(uint8_t brightness_pct) {

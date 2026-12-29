@@ -113,6 +113,9 @@ public:
   }
   [[nodiscard]] Fb feedback() const { return fb_; }
   [[nodiscard]] const char *fb_text() const { return fb_text_; }
+  // Phrase comprise par HA pour ce run (vide avant STT_END). Gardée à côté de
+  // la réponse : celle-ci arrive 10 à 50 ms après et l'effaçait de l'écran.
+  [[nodiscard]] const char *fb_heard() const { return heard_; }
   [[nodiscard]] uint32_t fb_seq() const { return fb_seq_; }
 
 private:
@@ -129,6 +132,7 @@ private:
   int64_t start_deadline_ = 0;
   Fb fb_ = Fb::kHidden;
   char fb_text_[192] = {};
+  char heard_[192] = {};
   uint32_t fb_seq_ = 0;
   bool fb_hide_armed_ = false;
   int64_t fb_hide_at_ = 0;

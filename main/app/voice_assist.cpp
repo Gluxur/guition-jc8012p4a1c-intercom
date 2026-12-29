@@ -57,6 +57,7 @@ std::atomic<bool> s_streaming{false};
 portMUX_TYPE s_fb_mux = portMUX_INITIALIZER_UNLOCKED;
 voice_logic::Fb s_fb = voice_logic::Fb::kHidden;
 char s_fb_text[192] = {};
+char s_fb_heard[192] = {};
 uint32_t s_fb_seq = 0;
 
 void post(const Msg &m) {
@@ -121,6 +122,7 @@ void publish_feedback(const voice_logic::Machine &m) {
   if (s_fb_seq != m.fb_seq()) {
     s_fb = m.feedback();
     strlcpy(s_fb_text, m.fb_text(), sizeof s_fb_text);
+    strlcpy(s_fb_heard, m.fb_heard(), sizeof s_fb_heard);
     s_fb_seq = m.fb_seq();
   }
   taskEXIT_CRITICAL(&s_fb_mux);
@@ -357,13 +359,21 @@ const esphome_api::VoiceHooks *hooks() { return &kHooks; }
 
 bool streaming() { return s_streaming.load(); }
 
-voice_logic::Fb feedback(char *text, size_t cap, uint32_t *seq) {
+voice_logic::Fb feedback(char *text, char *heard, size_t cap, uint32_t *seq) {
   taskENTER_CRITICAL(&s_fb_mux);
   const voice_logic::Fb fb = s_fb;
   strlcpy(text, s_fb_text, cap);
+  strlcpy(heard, s_fb_heard, cap);
   *seq = s_fb_seq;
   taskEXIT_CRITICAL(&s_fb_mux);
   return fb;
+}
+
+bool feedback_visible() {
+  taskENTER_CRITICAL(&s_fb_mux);
+  const bool visible = s_fb != voice_logic::Fb::kHidden;
+  taskEXIT_CRITICAL(&s_fb_mux);
+  return visible;
 }
 
 } // namespace voice_assist

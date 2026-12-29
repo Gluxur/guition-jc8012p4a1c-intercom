@@ -96,6 +96,11 @@ void Machine::set_fb(Fb fb, const char *text) {
   fb_ = fb;
   strncpy(fb_text_, text != nullptr ? text : "", sizeof fb_text_ - 1);
   fb_text_[sizeof fb_text_ - 1] = '\0';
+  if (fb == Fb::kHeard) {
+    memcpy(heard_, fb_text_, sizeof heard_);
+  } else if (fb == Fb::kListening) {
+    heard_[0] = '\0'; // nouveau run : la phrase d'avant ne le concerne pas
+  }
   fb_seq_++;
   fb_hide_armed_ = false;
 }

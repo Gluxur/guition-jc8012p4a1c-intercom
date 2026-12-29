@@ -233,6 +233,44 @@ TEST(VoiceLogic, FeedbackSequence) {
   EXPECT_STREQ(m.fb_text(), "Bonne nuit");
 }
 
+// HA answers 10-50 ms after STT_END: the answer must not wipe out what was
+// understood, or nobody ever gets to read it.
+TEST(VoiceLogic, HeardTextSurvivesTheAnswer) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  EXPECT_STREQ(m.fb_heard(), "");
+  m.on_event(ev(Event::kSttEnd, "Maison Dodo."), now);
+  m.on_event(ev(Event::kIntentEnd), now);
+  EXPECT_STREQ(m.fb_heard(), "Maison Dodo.");
+  m.on_event(ev(Event::kTtsStart, "Termine"), now);
+  EXPECT_STREQ(m.fb_heard(), "Maison Dodo.");
+  EXPECT_STREQ(m.fb_text(), "Termine");
+}
+
+// The previous command must not show up next to the answer of a new run.
+TEST(VoiceLogic, HeardTextClearedByNextWakeWord) {
+  int64_t now = 0;
+  Machine m = streaming(&now);
+  m.on_event(ev(Event::kSttEnd, "allume"), now);
+  m.on_event(ev(Event::kWakeWordEnd), now);
+  EXPECT_STREQ(m.fb_heard(), "");
+
+  Machine l;
+  l.set_local(true);
+  l.tick(true, true, true, 0);
+  now = voice_logic::kFreeHoldUs;
+  l.tick(true, true, true, now);
+  ASSERT_EQ(l.on_wake_word(now), Action::kStart);
+  l.on_response(true, now);
+  l.on_event(ev(Event::kSttEnd, "allume"), now);
+  EXPECT_STREQ(l.fb_heard(), "allume");
+  l.on_event(ev(Event::kRunEnd), now);
+  now += kSec;
+  l.tick(true, true, true, now);
+  ASSERT_EQ(l.on_wake_word(now), Action::kStart);
+  EXPECT_STREQ(l.fb_heard(), "");
+}
+
 TEST(VoiceLogic, FeedbackHides) {
   int64_t now = 0;
   Machine m = streaming(&now);

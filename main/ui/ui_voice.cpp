@@ -36,13 +36,14 @@ void poll_cb(lv_timer_t *) {
     return;
   }
   char text[192];
+  char heard[192];
   uint32_t seq = 0;
-  const Fb fb = voice_assist::feedback(text, sizeof text, &seq);
+  const Fb fb = voice_assist::feedback(text, heard, sizeof text, &seq);
   if (seq == s_seq_shown) {
     return;
   }
   s_seq_shown = seq;
-  char line[256];
+  char line[448]; // les deux textes, icônes et guillemets
   uint32_t edge = ui::theme::active.ok;
   switch (fb) {
   case Fb::kHidden:
@@ -57,10 +58,16 @@ void poll_cb(lv_timer_t *) {
     snprintf(line, sizeof line, "%s \"%s\"", ui::icon::kMic, text);
     edge = ui::theme::active.mic_on;
     break;
-  case Fb::kDone:
-    snprintf(line, sizeof line, "%s %s", LV_SYMBOL_OK,
-             text[0] != '\0' ? text : i18n::t(Str::kVoiceDone));
+  case Fb::kDone: {
+    const char *answer = text[0] != '\0' ? text : i18n::t(Str::kVoiceDone);
+    if (heard[0] != '\0') {
+      snprintf(line, sizeof line, "%s \"%s\"\n%s %s", ui::icon::kMic, heard,
+               LV_SYMBOL_OK, answer);
+    } else {
+      snprintf(line, sizeof line, "%s %s", LV_SYMBOL_OK, answer);
+    }
     break;
+  }
   case Fb::kError:
     if (text[0] != '\0') {
       snprintf(line, sizeof line, "%s %s : %s", LV_SYMBOL_WARNING,

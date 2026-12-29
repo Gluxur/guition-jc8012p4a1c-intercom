@@ -64,6 +64,11 @@ int clamp_pct(float v) {
 bool g_screen_on() { return bsp::Bsp::instance().display_on(); }
 float g_screen_bri() { return bsp::Bsp::instance().backlight() / 100.0f; }
 
+// A voice command that switches the screen off (« Maison dodo ») would hide its
+// own answer: dim first, long enough to read the banner.
+constexpr uint8_t kVoiceDimPct = 15;
+constexpr uint32_t kVoiceOffDelayMs = 5000;
+
 void s_screen(int state, float bri) {
   bsp::Bsp &b = bsp::Bsp::instance();
   if (!std::isnan(bri)) {
@@ -79,7 +84,11 @@ void s_screen(int state, float bri) {
     return;
   }
   if (state == 0) {
-    b.backlight_off();
+    if (voice_assist::feedback_visible()) {
+      b.backlight_off_delayed(kVoiceDimPct, kVoiceOffDelayMs);
+    } else {
+      b.backlight_off();
+    }
   } else if (state == 1) {
     b.restore_backlight(); // back to the remembered brightness
   }
