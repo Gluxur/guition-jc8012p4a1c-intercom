@@ -4,6 +4,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace aec {
@@ -42,6 +43,34 @@ size_t s_out_len = 0;
 // enjamber la frontière de bloc, sinon un clic toutes les 32 ms.
 int16_t s_prev_mic = 0;
 int16_t s_prev_ref = 0;
+
+// Bilan de l'appel, journalisé par stop() : sans lui, « on m'entend mal » ne
+// dit pas si l'écho reste (atténuation faible) ou si le micro sature (un écho
+// écrêté n'est plus linéaire, aucun AEC ne le retire : baisser le gain).
+constexpr int32_t kRefActive = 300; // crête du HP, ~-40 dBFS
+constexpr int32_t kClip = 32000;
+uint32_t s_blocks = 0;
+uint32_t s_ref_blocks = 0;
+uint32_t s_clip_blocks = 0;
+uint64_t s_mic_energy = 0; // blocs où le HP joue seulement
+uint64_t s_out_energy = 0;
+
+int32_t block_peak(const int16_t *pcm, size_t n) {
+  int32_t p = 0;
+  for (size_t i = 0; i < n; i++) {
+    const int32_t a = pcm[i] < 0 ? -static_cast<int32_t>(pcm[i]) : pcm[i];
+    p = a > p ? a : p;
+  }
+  return p;
+}
+
+uint64_t block_energy(const int16_t *pcm, size_t n) {
+  uint64_t e = 0;
+  for (size_t i = 0; i < n; i++) {
+    e += static_cast<uint32_t>(static_cast<int32_t>(pcm[i]) * pcm[i]);
+  }
+  return e;
+}
 
 int16_t *alloc16(size_t samples) {
   return static_cast<int16_t *>(heap_caps_aligned_calloc(
@@ -129,6 +158,8 @@ bool start(bool high_perf) {
   s_out_len = s_blk8;
   s_in_len = 0;
   s_prev_mic = s_prev_ref = 0;
+  s_blocks = s_ref_blocks = s_clip_blocks = 0;
+  s_mic_energy = s_out_energy = 0;
   ESP_LOGI(TAG,
            "AEC %s actif : bloc %u éch. 8 kHz, SRAM interne prise %d o, "
            "reste %u o",
@@ -140,6 +171,16 @@ bool start(bool high_perf) {
 
 void stop() {
   if (s_h != nullptr) {
+    // L'atténuation inclut la parole locale simultanée : c'est un plancher.
+    const double att =
+        s_mic_energy > 0 && s_out_energy > 0
+            ? 10.0 * log10((double)s_mic_energy / (double)s_out_energy)
+            : 0.0;
+    ESP_LOGI(TAG,
+             "bilan : %u blocs, HP actif %u, micro saturé %u, écho atténué "
+             "de %.1f dB",
+             (unsigned)s_blocks, (unsigned)s_ref_blocks,
+             (unsigned)s_clip_blocks, att);
     aec_destroy(s_h);
     s_h = nullptr;
   }
@@ -178,6 +219,15 @@ void process(const int16_t *mic, const int16_t *ref, int16_t *out, size_t n) {
     up2(s_in_ref, s_ref16, s_blk8, s_prev_ref);
     aec_process(s_h, s_mic16, s_ref16, s_out16);
     down2(s_out16, s_out + s_out_len, s_blk8);
+    s_blocks++;
+    s_clip_blocks += block_peak(s_in_mic, s_blk8) >= kClip ? 1 : 0;
+    // Sortie en retard d'un bloc au plus sur l'entrée : sans effet sur un
+    // rapport d'énergies cumulé sur tout l'appel.
+    if (block_peak(s_in_ref, s_blk8) >= kRefActive) {
+      s_ref_blocks++;
+      s_mic_energy += block_energy(s_in_mic, s_blk8);
+      s_out_energy += block_energy(s_out + s_out_len, s_blk8);
+    }
     s_out_len += s_blk8;
     s_in_len -= s_blk8;
     memmove(s_in_mic, s_in_mic + s_blk8, s_in_len * sizeof(int16_t));

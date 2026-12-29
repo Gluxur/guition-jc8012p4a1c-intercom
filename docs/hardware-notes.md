@@ -132,12 +132,21 @@ the go2rtc stream.
 - Echo cancellation: only esp-sr **FD** modes are usable (FD_HIGH_PERF ~38 % of
   core 1 during a call); VOIP modes cost 60-450 % of a core on this silicon.
   With either FD mode active, answered calls froze the tablet (`reset=WDT`, no
-  panic, 2026-11-25), even with the AEC state in internal SRAM. The default
-  is now **half duplex** (`media/half_duplex`): the mic is lowered by 20 dB
+  panic, 2026-11-25), even with the AEC state in internal SRAM. Likely cause,
+  found 2026-12-29: the float FFTs of `dl_fft` use misaligned hardware loops,
+  and before chip rev v3 an interrupt on a loop boundary corrupts the counter
+  → endless loop (esp-idf#19025; still in `dl_fft` 0.8.1). `main/CMakeLists.txt`
+  now links the C versions instead, and CI runs `check_hwloop_rules.py` on the
+  ELF. Seen again on v4.0.0 (2026-12-29, FD_LOW_COST): panic under 0.5 s after
+  pick-up, last breadcrumb `aec_begin`, overwritten task descriptor in
+  `vTaskSwitchContext`. The fix is not yet confirmed on the tablet. The default
+  is still **half duplex** (`media/half_duplex`): the mic is lowered by 20 dB
   while the speaker plays the visitor's voice. It uses no esp-sr and no stereo
   I2S reference, and its CPU cost is negligible. The trade-off is that both
   sides cannot talk at once. The `semi-duplex: micro baissé X %` log line at
-  each hang-up is used to tune `kFarThreshold`.
+  each hang-up is used to tune `kFarThreshold`. Its weakness: street noise
+  counts as speech. On a real call the mic was lowered 44 % of the time, and
+  17 % of a quiet minute with nobody at the door would have lowered it too.
 - Ringtone WAVs must be near **−1 dBFS**: the firmware never normalises.
 - **Codec rate switch (8 ↔ 16 kHz)** for the voice assistant: both I2S
   channels are disabled, re-clocked (`i2s_channel_reconfig_std_clock`, MCLK =

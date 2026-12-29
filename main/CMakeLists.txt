@@ -126,3 +126,19 @@ idf_component_register(
 # sys/panic_note.cpp enveloppe le gestionnaire de panic d'ESP-IDF pour garder
 # la cause en mémoire LP : le panic n'écrit que sur l'UART, absente en service.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
+
+# FFT flottantes de dl_fft (utilisées par l'AEC d'esp-sr) : leurs versions
+# assembleur P4 ont des boucles matérielles (esp.lp.setup) mal alignées et
+# finies par une instruction compressée. Avant la révision v3 de la puce, une
+# interruption tombant sur la frontière d'une telle boucle corrompt son
+# compteur : boucle infinie, cause très probable des gels en appel avec AEC
+# (reset=WDT, 2026-11-25). Défaut confirmé par Espressif (esp-idf#19025), pas
+# corrigée dans dl_fft 0.8.1. On redirige vers les versions C de la même
+# bibliothèque (mêmes tables, même signature), sans toucher au composant géré.
+# À retirer quand check_hwloop_rules.py (cf. CI) passe sans.
+foreach(fft dl_fft2r_fc32 dl_ifft2r_fc32 dl_fft4r_fc32 dl_ifft4r_fc32)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE
+        "-Wl,--undefined=${fft}_ansi"
+        "-Wl,--wrap=${fft}_arp4_"
+        "-Wl,--defsym=__wrap_${fft}_arp4_=${fft}_ansi")
+endforeach()
