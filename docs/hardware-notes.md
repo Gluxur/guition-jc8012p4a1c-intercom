@@ -41,7 +41,11 @@ the go2rtc stream.
 - **PPA erratum DIG-734**: IDF computes the FIFO workaround *before* rotation.
   A badly sized band (measured: 224×68) stalls the **shared** SRM engine, i.e.
   every PPA client, for the rest of the session. `bsp/ppa_srm_quirk.cpp`
-  splits bands to avoid it (host-tested).
+  splits bands to avoid it (host-tested): by rows, or by columns for wide and
+  short bands no row split saves (measured: 753×43 / 754×43, the status bar
+  redrawn on the minute, froze the screen on 27-28/11). If a transaction is
+  still lost, `net_wdt` reboots the board (after any call) and the timeout log
+  names the band.
 - **Two PPA clients** (`ppa_video_`, `ppa_lvgl_`), never shared between tasks.
 - PPA/DMA buffers: `heap_caps_aligned_alloc(64, …, MALLOC_CAP_SPIRAM)`. If
   corruption appears, suspect cache coherency (`esp_cache_msync()`).
@@ -87,6 +91,11 @@ the go2rtc stream.
 - **L2 cache line must stay 64 B.** `CONFIG_CACHE_L2_CACHE_LINE_128B` speeds up
   JPEG decoding, but esp_hosted hard-codes a 64-byte DMA alignment: the SDIO
   link corrupts and the board reboots on "Failed to send data".
+- **SDIO clock at 20 MHz, not the default 40.** On 2026-11-29, with the voice
+  assistant streaming the mic continuously, the board reset every 1–2 h on
+  `sdmmc_send_cmd returned 0x107` (timeout) → `Unrecoverable host sdio state`
+  → esp_hosted restarts the host (caught by `last_words`). Cache line was
+  already 64 B. 20 MHz still leaves ~10 MB/s of bus for ~1.2 MB/s of MJPEG.
 - **Do not pin lwIP's `tcpip` task to core 1.** Measured strictly worse: the
   `mjpeg` drain (core 0) and `tcpip` wake each other on every packet; splitting
   them turns every `recv()` into a cross-core round trip.
@@ -122,7 +131,23 @@ the go2rtc stream.
   it already holds ~180 ms of audio and returns in ~70 µs.
 - Echo cancellation: only esp-sr **FD** modes are usable (FD_HIGH_PERF ~38 % of
   core 1 during a call); VOIP modes cost 60-450 % of a core on this silicon.
+  With either FD mode active, answered calls froze the tablet (`reset=WDT`, no
+  panic, 2026-11-25), even with the AEC state in internal SRAM. The default
+  is now **half duplex** (`media/half_duplex`): the mic is lowered by 20 dB
+  while the speaker plays the visitor's voice. It uses no esp-sr and no stereo
+  I2S reference, and its CPU cost is negligible. The trade-off is that both
+  sides cannot talk at once. The `semi-duplex: micro baissé X %` log line at
+  each hang-up is used to tune `kFarThreshold`.
 - Ringtone WAVs must be near **−1 dBFS**: the firmware never normalises.
+- **Codec rate switch (8 ↔ 16 kHz)** for the voice assistant: both I2S
+  channels are disabled, re-clocked (`i2s_channel_reconfig_std_clock`, MCLK =
+  256 × fs) and the ES8311 dividers rewritten through its `set_fs`, DAC muted
+  meanwhile. Closing/reopening the `esp_codec_dev` handles instead would power
+  the codec and the PA down (pop). `i2s_channel_disable` waits for a read in
+  flight, so the switch costs at most one 32 ms frame plus the I2C writes.
+  Budget on the ring path: **< 50 ms**; each switch logs
+  `codec <hz> Hz en <us> us`. Not measured on silicon yet (2026-11-28): run the
+  test_apps case `[audio]` "bascule 8 -> 16 -> 8 kHz".
 
 ## microSD, USB and the SDMMC controller
 
@@ -137,6 +162,27 @@ the go2rtc stream.
 - **`CONFIG_TINYUSB_MSC_ENABLED` is a silent gate**: without it, MSC code links
   fine but never appears in the descriptors. `do_not_format = true` is
   mandatory, or the card is reformatted at enumeration.
+
+## Pet page (measured 2026-12-17, Wi-Fi, page open 10 min, mood every 30 s)
+
+- **Loading one `.anim`** (0.8–1.8 MB, 30–60 frames) from the SD card into
+  PSRAM: 63–129 ms, about 14 MB/s. The read goes in 128 KB chunks; between
+  chunks the loader gives up if a call started or a newer mood arrived.
+- **Hardware JPEG decode of one 640×640 frame**: 8.3 ms on average. The page
+  holds 15.2 fps (152 frames per 10 s) and skipped no frame.
+- **CPU** (HA sensors, every 10 s): core 0 is 25 % on average, 32 % at most
+  (6 % on the home page before the test); core 1 is 9 % (7 %). PSRAM in use is 37 % on average,
+  39 % at most.
+- **Wake word**: still 1000 inferences per 30 s, with no "late" or overflow
+  log. The average inference time goes from 1.0 to 1.5 ms (shared PSRAM
+  bandwidth).
+- **Ring while a mood loads** (5 tries, "camera without ring" switched on
+  right after a mood change): no SD read was logged between `start: entering`
+  and `cam_stop`. The mood loads once the call ends. In the first second of
+  video, 3–4 frames were dropped. From the home page it was 2–3 (4 tries), so
+  this is the stream's normal start-up, then `drop=0`.
+- **`.anim` budget is 2 MiB.** The generator lowers JPEG quality (85 → 78 →
+  70 → 62) for busy moods until they fit. 14 of 400 needed it.
 
 ## Front camera (OV02C10, MIPI-CSI)
 

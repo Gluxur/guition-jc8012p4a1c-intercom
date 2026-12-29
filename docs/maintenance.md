@@ -104,6 +104,22 @@ feature branches still go to `main` through their own PRs; the integration
 branch is deleted once the stable tag is out. Builds of your own that are not released go through the SD card or
 the file server (above).
 
+### Screenshots for the documentation
+
+Two diagnostic buttons in Home Assistant write the screen to the SD card as
+BMP (1280×800, RGB565, ~2 MB each) under `/sdcard/shots/`:
+
+- **Capture d'ecran (SD)** / *Screenshot (SD)*: the page on screen, as
+  `<fr|en>_<page>.bmp`.
+- **Captures de toutes les pages (SD)** / *Screenshots of every page (SD)*:
+  opens home, weather, calendar, calls and settings in turn (~3 s each),
+  captures each, then goes back home.
+
+Each run overwrites the previous files. For the other language: switch the
+language, restart, press again. Refused during a call (the video owns the
+screen) and in USB mode. Copy the files with the file server or USB mode, then
+convert for GitHub, e.g. `magick fr_accueil.bmp docs/img/fr_accueil.png`.
+
 There is no ESPHome dashboard "Install": the dashboard compiles a YAML with
 its own ESP-IDF, which cannot produce this firmware, and the ESPHome OTA
 protocol (port 3232) is not implemented.
@@ -113,7 +129,7 @@ protocol (port 3232) is not implemented.
 | Need | How |
 |---|---|
 | Live logs | ESPHome integration option "Subscribe to logs" (into the HA log), or `aioesphomeapi-logs <ip> --noise-psk <key>` from a PC — see [server-setup.md](server-setup.md#logs) |
-| Survive a crash | Switch **Journal carte SD** on → `/sdcard/log/<date>.txt`, one file per day, 14 days kept. Each boot writes a banner with the reset reason. |
+| Survive a crash | Switch **Journal carte SD** on → `/sdcard/log/<date>.txt`, one file per day, 14 days kept. Each boot writes a banner with the reset reason. After any reset except power-on, the ~3 KB of log written just before it (kept in LP memory) follow the banner as `last_words: > …` lines: that is where an unexplained `reset=SW` (e.g. esp_hosted restarting the board when the C6 stops answering) shows its cause. After a `reset=PANIC` (or interrupt watchdog) a `panic:` line gives the core, task, reason and `MEPC`/`RA` addresses; decode them with `riscv32-esp-elf-addr2line -e esp32_p4_webrtc_cam.elf <addr>` using the ELF of that release. |
 | On the device | Micro/Debug page: live log tab, SD log viewer |
 | Over USB | `idf.py -p <PORT> monitor` on the USB-Serial-JTAG port |
 
@@ -152,7 +168,9 @@ remounts the card and reloads the ringtone.
 
 ## Connectivity watchdog
 
-Reboots after 5 min without Wi-Fi or 30 min without Home Assistant connected
+Reboots when the PPA engine is stuck (frozen screen, see
+[hardware-notes.md](hardware-notes.md)), after 5 min without Wi-Fi, or after
+30 min without Home Assistant connected
 to the API (that second rule only applies once HA has adopted the board and
 provisioned its key). Frozen during a call, an OTA, USB mode, and while the board has no
 SSID or host configured.

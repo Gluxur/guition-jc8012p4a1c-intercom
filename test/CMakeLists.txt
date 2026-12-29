@@ -54,6 +54,26 @@ FetchContent_MakeAvailable(cjson)
 add_library(cjson_host STATIC "${cjson_SOURCE_DIR}/cJSON.c")
 target_include_directories(cjson_host PUBLIC "${cjson_SOURCE_DIR}")
 
+# --- Microfrontend de microWakeWord ------------------------------------------
+# Même bibliothèque que le composant géré esphome/esp-micro-speech-features
+# 1.2.3 (Apache-2.0), récupérée à son commit exact : managed_components/ n'est
+# pas versionné, la CI n'en a pas. Du C pur, compilé dans une cible C séparée
+# qui échappe au force-include C++ de `tests`, comme cJSON.
+FetchContent_Declare(
+  micro_speech_features
+  GIT_REPOSITORY https://github.com/esphome-libs/esp-micro-speech-features.git
+  GIT_TAG        351c4c69530f5a802da5433581c4863afadf0a00
+  SOURCE_SUBDIR  cmake-build-disabled
+)
+FetchContent_MakeAvailable(micro_speech_features)
+set(MSF_DIR "${micro_speech_features_SOURCE_DIR}")
+file(GLOB MSF_SRCS "${MSF_DIR}/src/*.c")
+add_library(msf_host STATIC ${MSF_SRCS})
+target_include_directories(msf_host PUBLIC "${MSF_DIR}/include" PRIVATE "${MSF_DIR}/src")
+if(NOT MSVC)
+  target_link_libraries(msf_host PUBLIC m)
+endif()
+
 # --- mbedTLS / PSA Crypto ---------------------------------------------------
 # net/noise_nnpsk0.cpp (ESPHome API encryption) calls PSA Crypto. ESP-IDF 6.0
 # ships mbedTLS 4.0.0; the same release is fetched here, so the host test runs
@@ -75,21 +95,32 @@ add_executable(tests
   test_ephemeris.cpp
   test_file_path.cpp
   test_g711.cpp
+  test_half_duplex.cpp
   test_ppa_srm_quirk.cpp
   test_ringtone.cpp
   test_wav_parse.cpp
   test_gcal_parse.cpp
   test_motion_detect.cpp
+  test_pet_anim.cpp
+  test_pet_demo.cpp
+  test_pet_mood.cpp
+  test_pet_pack_parse.cpp
   test_premul_blend.cpp
   test_ota_image_check.cpp
   test_weather_parse.cpp
   test_esphome_frame.cpp
   test_esphome_pb.cpp
+  test_esphome_voice_pb.cpp
+  test_voice_assist_logic.cpp
   test_noise_nnpsk0.cpp
   test_gate_logic.cpp
   test_ha_entity_id.cpp
   test_github_release.cpp
+  test_bmp_header.cpp
   test_i18n.cpp
+  test_tail_ring.cpp
+  test_wake_word_frontend.cpp
+  test_wake_word_logic.cpp
   # Sources applicatives réelles, compilées pour le host. En ajouter une ici
   # n'est légitime que si elle ne tire aucun header de driver ESP-IDF (stubs/
   # ne couvre que le log et le compteur µs, cf. les commentaires en tête).
@@ -100,16 +131,27 @@ add_executable(tests
   "${APP_DIR}/app/gate_logic.cpp"
   "${APP_DIR}/app/ha_entity_id.cpp"
   "${APP_DIR}/app/motion_detect.cpp"
+  "${APP_DIR}/app/pet_anim.cpp"
+  "${APP_DIR}/app/pet_demo.cpp"
+  "${APP_DIR}/app/pet_mood.cpp"
+  "${APP_DIR}/app/pet_pack_parse.cpp"
   "${APP_DIR}/media/g711.cpp"
+  "${APP_DIR}/media/half_duplex.cpp"
   "${APP_DIR}/media/ringtone.cpp"
   "${APP_DIR}/media/wav_parse.cpp"
   "${APP_DIR}/ui/premul_blend.cpp"
   "${APP_DIR}/net/esphome_frame.cpp"
   "${APP_DIR}/net/esphome_pb.cpp"
+  "${APP_DIR}/net/esphome_voice_pb.cpp"
+  "${APP_DIR}/app/voice_assist_logic.cpp"
   "${APP_DIR}/net/file_path.cpp"
   "${APP_DIR}/net/noise_nnpsk0.cpp"
   "${APP_DIR}/net/gcal_parse.cpp"
   "${APP_DIR}/net/github_release.cpp"
+  "${APP_DIR}/sys/bmp_header.cpp"
+  "${APP_DIR}/sys/tail_ring.cpp"
+  "${APP_DIR}/app/wake_word_frontend.cpp"
+  "${APP_DIR}/app/wake_word_logic.cpp"
   "${APP_DIR}/net/weather_parse.cpp"
   "${APP_DIR}/sys/i18n.cpp"
   "${APP_DIR}/sys/ota_image_check.cpp"
@@ -128,7 +170,7 @@ target_include_directories(tests PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/stubs"   # remplace esp_log.h & co. sur host
 )
 
-target_link_libraries(tests PRIVATE GTest::gtest_main cjson_host tfpsacrypto)
+target_link_libraries(tests PRIVATE GTest::gtest_main cjson_host msf_host tfpsacrypto)
 
 # strlcpy (BSD, fournie par le newlib d'ESP-IDF) manque au host : cf. le
 # commentaire en tête de stubs/host_compat.h pour le pourquoi du force-include.

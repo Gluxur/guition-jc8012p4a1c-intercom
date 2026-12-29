@@ -17,7 +17,9 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sys/crumb.h"
 #include "sys/dbg_log.h"
+#include "sys/last_words.h"
 #include "sys/prefs.h"
 
 namespace sd_log {
@@ -64,6 +66,9 @@ int64_t s_start_us = 0;
 // un repli, comme dans dbg_log — surtout pas de modulo par octet, ce bloc
 // tourne interruptions coupées.
 void line_sink(const char *line, size_t len) {
+  // Avant le test d'activation : la cause d'un reset doit survivre même
+  // journal SD coupé ou ring absent.
+  last_words::capture(line, len);
   if (!s_ring || len == 0 || !s_enabled.load(std::memory_order_relaxed)) {
     return;
   }
@@ -356,7 +361,18 @@ void enforce_free_space() {
 
 // Préfixe chaque ligne de l'heure murale : les horodatages d'esp_log sont en
 // millisecondes depuis le boot, inexploitables après un redémarrage.
+bool write_chunk_impl(const char *buf, size_t n);
+
+// L'écriture SD partage le contrôleur SDMMC avec la liaison Wi-Fi (SDIO) :
+// marqueur autour de chaque bloc pour voir si un blocage tombe dedans.
 bool write_chunk(const char *buf, size_t n) {
+  crumb::mark(crumb::Id::kSdLogWriteBegin, static_cast<uint32_t>(n));
+  const bool ok = write_chunk_impl(buf, n);
+  crumb::mark(crumb::Id::kSdLogWriteEnd, ok ? 1 : 0);
+  return ok;
+}
+
+bool write_chunk_impl(const char *buf, size_t n) {
   char stamp[12] = {};
   if (time_is_valid()) {
     const time_t now = time(nullptr);

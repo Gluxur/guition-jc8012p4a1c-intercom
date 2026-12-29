@@ -19,13 +19,18 @@ constexpr std::uint32_t rest(std::uint32_t v, std::uint32_t m) noexcept {
   return r == 0 ? m : r;
 }
 
-/* Le test du driver, appliqué à une géométrie de sortie donnée : l'image
- * est-elle découpée en plusieurs unités, et la dernière est-elle trop petite
- * pour vider la FIFO ? */
-constexpr bool tail_starves_fifo(std::uint32_t out_w,
-                                 std::uint32_t out_h) noexcept {
-  return ((out_w > kUnitW) || (out_h > kMbH)) &&
-         rest(out_w, kUnitW) * rest(out_h, kMbH) < kMinTailPx;
+/* L'image est-elle découpée en plusieurs unités, et la dernière est-elle trop
+ * petite pour vider la FIFO ? `inclusive` : une dernière unité PILE à la
+ * profondeur de la FIFO compte comme trop petite. C'est le seuil du MATÉRIEL
+ * (mesuré : bande 752x6, dernière unité 6 x 16 = 96 px = 1536 bits, gel du
+ * 28/11 sur la beta.2) ; le driver, lui, teste en strict (`<`). */
+constexpr bool tail_starves_fifo(std::uint32_t out_w, std::uint32_t out_h,
+                                 bool inclusive) noexcept {
+  if ((out_w <= kUnitW) && (out_h <= kMbH)) {
+    return false;
+  }
+  const std::uint32_t tail = rest(out_w, kUnitW) * rest(out_h, kMbH);
+  return inclusive ? tail <= kMinTailPx : tail < kMinTailPx;
 }
 
 } // namespace
@@ -35,18 +40,20 @@ bool rot270_band_stalls(std::uint32_t w, std::uint32_t h) noexcept {
     return false;
   }
   /* Géométrie réellement émise après la rotation 270° : largeur h, hauteur w. */
-  const bool needs_bypass = tail_starves_fifo(h, w);
+  const bool needs_bypass = tail_starves_fifo(h, w, true);
   /* Ce que ppa_srm.c évalue : la bande d'entrée, rotation ignorée. */
-  const bool driver_bypasses = tail_starves_fifo(w, h);
+  const bool driver_bypasses = tail_starves_fifo(w, h, false);
   return needs_bypass && !driver_bypasses;
 }
 
-std::uint32_t rot270_split(std::uint32_t w, std::uint32_t h,
-                           std::uint32_t *heights, std::uint32_t cap) noexcept {
-  if (heights == nullptr || cap == 0 || w == 0 || h == 0) {
-    return 0;
-  }
-  if (!rot270_band_stalls(w, h)) {
+namespace {
+
+/* Découpe d'une dimension de longueur `h` (hauteur ou largeur de la bande) en
+ * parts dont chacune vérifie `safe(longueur)`. */
+template <typename Safe>
+std::uint32_t split_len(std::uint32_t h, Safe safe, std::uint32_t *heights,
+                        std::uint32_t cap) noexcept {
+  if (safe(h)) {
     heights[0] = h;
     return 1;
   }
@@ -61,7 +68,7 @@ std::uint32_t rot270_split(std::uint32_t w, std::uint32_t h,
         if (h1 == 0 || h1 >= h) {
           continue;
         }
-        if (!rot270_band_stalls(w, h1) && !rot270_band_stalls(w, h - h1)) {
+        if (safe(h1) && safe(h - h1)) {
           heights[0] = h1;
           heights[1] = h - h1;
           return 2;
@@ -79,7 +86,7 @@ std::uint32_t rot270_split(std::uint32_t w, std::uint32_t h,
    * par une comparaison. */
   std::uint32_t min_safe = 0;
   for (std::uint32_t c = 1; c <= h; ++c) {
-    if (!rot270_band_stalls(w, c)) {
+    if (safe(c)) {
       min_safe = c;
       break;
     }
@@ -93,7 +100,7 @@ std::uint32_t rot270_split(std::uint32_t w, std::uint32_t h,
   while (rem > 0 && parts < cap) {
     std::uint32_t chosen = 0;
     for (std::uint32_t c = rem; c >= 1; --c) {
-      if (rot270_band_stalls(w, c)) {
+      if (!safe(c)) {
         continue;
       }
       const std::uint32_t left = rem - c;
@@ -109,6 +116,29 @@ std::uint32_t rot270_split(std::uint32_t w, std::uint32_t h,
     rem -= chosen;
   }
   return rem == 0 ? parts : 0;
+}
+
+} // namespace
+
+std::uint32_t rot270_split(std::uint32_t w, std::uint32_t h,
+                           std::uint32_t *heights, std::uint32_t cap) noexcept {
+  if (heights == nullptr || cap == 0 || w == 0 || h == 0) {
+    return 0;
+  }
+  return split_len(
+      h, [w](std::uint32_t c) { return !rot270_band_stalls(w, c); }, heights,
+      cap);
+}
+
+std::uint32_t rot270_split_cols(std::uint32_t w, std::uint32_t h,
+                                std::uint32_t *widths,
+                                std::uint32_t cap) noexcept {
+  if (widths == nullptr || cap == 0 || w == 0 || h == 0) {
+    return 0;
+  }
+  return split_len(
+      w, [h](std::uint32_t c) { return !rot270_band_stalls(c, h); }, widths,
+      cap);
 }
 
 } // namespace bsp::ppa_quirk

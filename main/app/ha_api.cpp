@@ -16,8 +16,11 @@
 #include "app/call_history.h"
 #include "app/camera_session.h"
 #include "app/gate.h"
+#include "app/pet.h"
 #include "app/ha_entity_id.h"
 #include "app/presence.h"
+#include "app/screenshot.h"
+#include "app/voice_assist.h"
 #include "app_config.h"
 #include "bsp.h"
 #include "media/ringtone.h"
@@ -61,6 +64,11 @@ int clamp_pct(float v) {
 bool g_screen_on() { return bsp::Bsp::instance().display_on(); }
 float g_screen_bri() { return bsp::Bsp::instance().backlight() / 100.0f; }
 
+// A voice command that switches the screen off (« Maison dodo ») would hide its
+// own answer: dim first, long enough to read the banner.
+constexpr uint8_t kVoiceDimPct = 15;
+constexpr uint32_t kVoiceOffDelayMs = 5000;
+
 void s_screen(int state, float bri) {
   bsp::Bsp &b = bsp::Bsp::instance();
   if (!std::isnan(bri)) {
@@ -76,7 +84,11 @@ void s_screen(int state, float bri) {
     return;
   }
   if (state == 0) {
-    b.backlight_off();
+    if (voice_assist::feedback_visible()) {
+      b.backlight_off_delayed(kVoiceDimPct, kVoiceOffDelayMs);
+    } else {
+      b.backlight_off();
+    }
   } else if (state == 1) {
     b.restore_backlight(); // back to the remembered brightness
   }
@@ -105,6 +117,9 @@ void s_beta(bool on) {
   ota_ctrl::request_check();
 }
 
+bool g_pres_cap() { return prefs::presence_captures(); }
+void s_pres_cap(bool on) { prefs::set_presence_captures(on); }
+
 bool g_filesrv() { return file_server::running(); }
 void s_filesrv(bool on) {
   if (on) {
@@ -116,6 +131,9 @@ void s_filesrv(bool on) {
   }
   prefs::set_file_server(on);
 }
+
+bool g_voice() { return prefs::voice_assistant(); }
+void s_voice(bool on) { prefs::set_voice_assistant(on); }
 
 bool g_call() { return camera_session::active(); }
 
@@ -173,7 +191,7 @@ void s_mic_gain(float f) {
 // Labels in prefs::EchoCancel order: the index IS the setting, as in the
 // dropdown of the Settings page.
 const Str kEchoLabels[] = {Str::kHaEchoOff, Str::kHaEchoLowCost,
-                           Str::kHaEchoHighPerf};
+                           Str::kHaEchoHighPerf, Str::kHaEchoHalfDuplex};
 
 // The list HA was given (esphome_api translates it the same way).
 const char *echo_label(size_t i) { return i18n::t(kEchoLabels[i]); }
@@ -192,8 +210,8 @@ void s_echo(const char *v) {
 
 // Page ids, not labels: automations select them by value, so they stay the
 // same in every language.
-const char *const kPages[] = {"accueil",       "meteo", "agenda", "appels",
-                              "configuration", "autre"};
+const char *const kPages[] = {"accueil",       "meteo",  "agenda", "appels",
+                              "configuration", "animal", "autre"};
 
 // Language: options are each language's own name, identical in both lists.
 // Persisted only — the UI and this catalogue are built at boot (sys/i18n),
@@ -254,6 +272,9 @@ void p_ack_missed() {
 }
 
 void p_presence_snapshot() { presence::request_snapshot(); }
+
+void p_screenshot() { screenshot::request_current(); }
+void p_screenshots_all() { screenshot::request_all(); }
 
 void p_ota_sd() { ota_ctrl::request_file(cfg::kOtaSdDefaultPath); }
 
@@ -357,6 +378,10 @@ void g_calendar_id(char *o, size_t c) {
   prefs::ha_entity(prefs::HaEntity::kCalendar, o, c);
 }
 
+void g_pet_mood_id(char *o, size_t c) {
+  prefs::ha_entity(prefs::HaEntity::kPetMood, o, c);
+}
+
 void s_gate_id(const char *v) {
   if (set_entity_text(prefs::HaEntity::kGate, "cover", v)) {
     char id[ha_entity_id::kMax];
@@ -369,6 +394,20 @@ void s_weather_id(const char *v) {
 }
 void s_calendar_id(const char *v) {
   (void)set_entity_text(prefs::HaEntity::kCalendar, "calendar", v);
+}
+void s_pet_mood_id(const char *v) {
+  if (set_entity_text(prefs::HaEntity::kPetMood, "sensor", v)) {
+    char id[ha_entity_id::kMax];
+    prefs::ha_entity(prefs::HaEntity::kPetMood, id, sizeof id);
+    pet::set_entity(id);
+  }
+}
+
+// Un seul hook côté API, deux consommateurs : chacun filtre sur ses propres
+// entités surveillées.
+void on_ha_state_all(const char *entity_id, const char *attribute, const char *state) {
+  gate::on_ha_state(entity_id, attribute, state);
+  pet::on_ha_state(entity_id, attribute, state);
 }
 
 // --- Table ---------------------------------------------------------------------
@@ -474,6 +513,14 @@ const Entity kEntities[] = {
      .category = Category::kConfig,
      .get_bool = g_filesrv,
      .set_bool = s_filesrv},
+    // Changing this object_id would create a new entity in HA.
+    {.kind = Kind::kSwitch,
+     .object_id = "voice_assistant",
+     .name = Str::kHaEntVoice,
+     .icon = "mdi:microphone-message",
+     .category = Category::kConfig,
+     .get_bool = g_voice,
+     .set_bool = s_voice},
 
     // --- Actions -----------------------------------------------------------
     // The doorbell: what an HA automation presses when the street button
@@ -506,6 +553,25 @@ const Entity kEntities[] = {
      .icon = "mdi:camera",
      .category = Category::kDiagnostic,
      .press = p_presence_snapshot},
+    {.kind = Kind::kButton,
+     .object_id = "screenshot",
+     .name = Str::kHaEntScreenshot,
+     .icon = "mdi:monitor-screenshot",
+     .category = Category::kDiagnostic,
+     .press = p_screenshot},
+    {.kind = Kind::kButton,
+     .object_id = "screenshots_all",
+     .name = Str::kHaEntScreenshotsAll,
+     .icon = "mdi:monitor-multiple",
+     .category = Category::kDiagnostic,
+     .press = p_screenshots_all},
+    {.kind = Kind::kSwitch,
+     .object_id = "presence_captures",
+     .name = Str::kHaEntPresenceCaptures,
+     .icon = "mdi:camera-burst",
+     .category = Category::kConfig,
+     .get_bool = g_pres_cap,
+     .set_bool = s_pres_cap},
 
     // --- Sensors -----------------------------------------------------------
     {.kind = Kind::kSensor,
@@ -600,6 +666,15 @@ const Entity kEntities[] = {
      .set_text = s_calendar_id,
      .max_len = ha_entity_id::kMax - 1,
      .pattern = ha_entity_id::kCalendarPattern},
+    {.kind = Kind::kText,
+     .object_id = "pet_mood_entity",
+     .name = Str::kHaEntPetMoodEntity,
+     .icon = "mdi:emoticon-outline",
+     .category = Category::kConfig,
+     .get_text = g_pet_mood_id,
+     .set_text = s_pet_mood_id,
+     .max_len = ha_entity_id::kMax - 1,
+     .pattern = ha_entity_id::kSensorPattern},
     {.kind = Kind::kSwitch,
      .object_id = "beta_channel",
      .name = Str::kHaEntBetaChannel,
@@ -666,7 +741,8 @@ void init(const Hooks &hooks) {
   s_cfg.entity_count = sizeof(kEntities) / sizeof(kEntities[0]);
   s_cfg.busy = busy;
   s_cfg.on_ha_ready = on_ha_ready;
-  s_cfg.on_ha_state = gate::on_ha_state;
+  s_cfg.on_ha_state = on_ha_state_all;
+  s_cfg.voice = voice_assist::hooks();
   if (!esphome_api::start(s_cfg)) {
     ESP_LOGE(TAG, "ESPHome API not started: Home Assistant cannot reach the board");
   }

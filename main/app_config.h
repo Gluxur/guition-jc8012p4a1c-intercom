@@ -93,7 +93,10 @@ inline constexpr const char *kHaWeatherEntity = APP_SECRET_HA_WEATHER_ENTITY;
 inline constexpr const char *kHaCalendarEntity = APP_SECRET_HA_CALENDAR_ENTITY;
 // Portail (entité cover.*) piloté depuis les écrans accueil / météo / caméra.
 inline constexpr const char *kHaGateEntity = APP_SECRET_HA_GATE_ENTITY;
-// Ces trois identifiants ne sont que des défauts de premier démarrage : la
+// Capteur d'humeur du compagnon (docs/pet-mood-example.yaml) : pas un secret,
+// même id pour tout le monde.
+inline constexpr const char *kHaPetMoodEntity = "sensor.pet_mood";
+// Ces identifiants ne sont que des défauts de premier démarrage : la
 // valeur effective vient de prefs::ha_entity(), éditable depuis HA.
 // --- Mises à jour : releases GitHub du projet -------------------------------
 // Un fork change kGithubRepo pour recevoir SES releases. Seul l'asset portant
@@ -118,6 +121,16 @@ inline constexpr const char *kMountPoint = "/sdcard";
 inline constexpr const char *kLogDir = "/sdcard/log";
 // Vignette de diagnostic de la caméra de présence (presence::request_snapshot).
 inline constexpr const char *kPresenceSnapshot = "/sdcard/presence.pgm";
+// Clichés pris à chaque passage absent -> présent (prefs::presence_captures).
+// 100 vignettes de 57 Ko = 5,7 Mo : quelques jours de passages, la plus
+// ancienne cède la place.
+inline constexpr const char *kPresenceDir = "/sdcard/presence";
+inline constexpr int kPresenceKeep = 100;
+// Captures d'écran pour la documentation (app/screenshot), écrasées à chaque
+// tour : <langue>_<page>.bmp, ~2 Mo chacune.
+inline constexpr const char *kScreenshotDir = "/sdcard/shots";
+// Packs d'animation du compagnon : <id>/pet.json + <id>/<humeur>.anim.
+inline constexpr const char *kPetsDir = "/sdcard/pets";
 // Ring PSRAM : doit absorber la rafale de logs du boot, produite avant que
 // l'heure SNTP soit connue et donc avant l'ouverture du fichier daté.
 inline constexpr int kRingBytes = 32768;

@@ -12,11 +12,24 @@ idf_component_register(
          "app/ha_api.cpp"
          "app/mic_session.cpp"
          "app/motion_detect.cpp"
+         "app/pet.cpp"
+         "app/pet_anim.cpp"
+         "app/pet_demo.cpp"
+         "app/pet_mood.cpp"
+         "app/pet_pack.cpp"
+         "app/pet_pack_parse.cpp"
          "app/gate.cpp"
          "app/gate_logic.cpp"
          "app/ha_entity_id.cpp"
          "app/presence.cpp"
+         "app/screenshot.cpp"
          "app/video_mjpeg.cpp"
+         "app/voice_assist.cpp"
+         "app/voice_assist_logic.cpp"
+         "app/wake_word.cpp"
+         "app/wake_word_frontend.cpp"
+         "app/wake_word_logic.cpp"
+         "app/ww_capture.cpp"
          "ui/gate_style.cpp"
          "ui/ui.cpp"
          "ui/ui_agenda.cpp"
@@ -24,17 +37,20 @@ idf_component_register(
          "ui/ui_calls.cpp"
          "ui/ui_camera_v2.cpp"
          "ui/ui_mic.cpp"
+         "ui/ui_pet.cpp"
          "ui/ui_sdlog.cpp"
          "ui/ui_settings.cpp"
          "ui/theme.cpp"
          "ui/ui_stats.cpp"
          "ui/ui_usb.cpp"
+         "ui/ui_voice.cpp"
          "ui/ui_weather_v3.cpp"
          "ui/lottie_frames.cpp"
          "ui/premul_blend.cpp"
          "net/esphome_api.cpp"
          "net/esphome_frame.cpp"
          "net/esphome_pb.cpp"
+         "net/esphome_voice_pb.cpp"
          "net/file_path.cpp"
          "net/file_server.cpp"
          "net/gcal.cpp"
@@ -47,16 +63,23 @@ idf_component_register(
          "net/weather_parse.cpp"
          "net/wifi_net.cpp"
          "media/aec.cpp"
+         "media/half_duplex.cpp"
          "media/g711.cpp"
          "media/ringtone.cpp"
          "media/ringtone_sd.cpp"
          "media/wav_parse.cpp"
+         "sys/bmp_header.cpp"
+         "sys/crumb.cpp"
+         "sys/last_words.cpp"
+         "sys/panic_note.cpp"
+         "sys/tail_ring.cpp"
          "sys/dbg_log.cpp"
          "sys/i18n.cpp"
          "sys/net_wdt.cpp"
          "sys/ota_ctrl.cpp"
          "sys/ota_image_check.cpp"
          "sys/prefs.cpp"
+         "sys/sd_image.cpp"
          "sys/sd_log.cpp"
          "sys/settings.cpp"
          "sys/sys_stats.cpp"
@@ -87,10 +110,19 @@ idf_component_register(
                 "images/weather_icons_lottie/thunderstorms-rain.json"
                 "images/weather_icons_lottie/wind.json"
                 "images/weather_icons_lottie/tornado.json"
+                # Wake word intégré (app/wake_word.cpp) : esphome/micro-wake-word-models
+                # v2, Apache-2.0 (models/LICENSE, models/NOTICE).
+                "models/alexa.tflite"
+                "models/alexa.json"
     # espressif__cjson : ex-composant `json` d'ESP-IDF, retiré en 6.0 et déplacé
     # vers le registre. Il s'enregistre sous son nom de dossier, d'où le préfixe.
     REQUIRES log espressif__cjson esp_wifi esp_event esp_netif nvs_flash esp_http_client
              esp_http_server
              espressif__esp_peer bsp esp_mm esp_driver_jpeg mbedtls app_update
              esp_https_ota esp_app_format fatfs espressif__esp_tinyusb
-             espressif__esp-sr espressif__mdns)
+             espressif__esp-sr espressif__mdns
+             espressif__esp-tflite-micro esphome__esp-micro-speech-features)
+
+# sys/panic_note.cpp enveloppe le gestionnaire de panic d'ESP-IDF pour garder
+# la cause en mémoire LP : le panic n'écrit que sur l'UART, absente en service.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

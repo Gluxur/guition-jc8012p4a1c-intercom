@@ -23,13 +23,16 @@ constexpr char kShowStatsKey[] = "stats";
 constexpr char kRingVolKey[] = "ring_vol";
 constexpr char kSdLogKey[] = "sdlog";
 constexpr char kRingFileKey[] = "ring_file";
+constexpr char kPetIdKey[] = "pet_id";
 constexpr char kFileSrvKey[] = "filesrv";
 constexpr char kEchoKey[] = "echo";
 constexpr char kThemeKey[] = "theme";
 constexpr char kLangKey[] = "lang";
 constexpr char kBetaKey[] = "beta";
+constexpr char kPresCapKey[] = "pres_cap";
+constexpr char kVoiceKey[] = "voice";
 // Indexées par HaEntity. <= 15 caractères (limite NVS).
-constexpr const char *kEntityKeys[] = {"ent_gate", "ent_weather", "ent_cal"};
+constexpr const char *kEntityKeys[] = {"ent_gate", "ent_weather", "ent_cal", "ent_pet"};
 constexpr size_t kEntityCount = sizeof(kEntityKeys) / sizeof(kEntityKeys[0]);
 
 // Écrit par la tâche LVGL (page Configuration), lu par la tâche de l'API
@@ -56,8 +59,14 @@ std::atomic<bool> s_file_server{false};
 // Écrit par la tâche de l'API, lu par la tâche ota : atomique.
 std::atomic<bool> s_beta{false};
 
+// Écrit par la tâche de l'API, lu par la tâche presence : atomique.
+std::atomic<bool> s_pres_cap{false};
+
+// Écrit par la tâche LVGL et la tâche de l'API, lu par voice_mic : atomique.
+std::atomic<bool> s_voice{false};
+
 // Écrit par la tâche LVGL, lu par mic_send au décroché : atomique.
-std::atomic<EchoCancel> s_echo{EchoCancel::kLowCost};
+std::atomic<EchoCancel> s_echo{EchoCancel::kHalfDuplex};
 
 // Écrit par la tâche LVGL, lu par ui::create_screens() au boot : atomique, par
 // cohérence avec les autres préférences.
@@ -76,6 +85,9 @@ std::atomic<i18n::Lang> s_lang{i18n::Lang::kFr};
 // chemin de chargement, pour une course que l'IHM rend impossible.
 char s_ring_file[kRingFileMax] = "ring.wav";
 
+// Même contrat que s_ring_file : une seule tâche (LVGL) écrit et lit.
+char s_pet_id[kPetIdMax] = "";
+
 // Écrits par la tâche de l'API, lus par les tâches de fetch et par app/gate :
 // copie sous spinlock (64 octets au plus, aucun appel bloquant dedans). Un
 // spinlock plutôt qu'un mutex : il existe dès l'initialisation statique, donc
@@ -90,8 +102,10 @@ const char *entity_default(size_t i) {
     return cfg::kHaGateEntity;
   case 1:
     return cfg::kHaWeatherEntity;
-  default:
+  case 2:
     return cfg::kHaCalendarEntity;
+  default:
+    return cfg::kHaPetMoodEntity;
   }
 }
 
@@ -166,8 +180,14 @@ void init() {
   if (nvs_get_u8(handle, kBetaKey, &val) == ESP_OK) {
     s_beta.store(val != 0);
   }
+  if (nvs_get_u8(handle, kPresCapKey, &val) == ESP_OK) {
+    s_pres_cap.store(val != 0);
+  }
+  if (nvs_get_u8(handle, kVoiceKey, &val) == ESP_OK) {
+    s_voice.store(val != 0);
+  }
   if (nvs_get_u8(handle, kEchoKey, &val) == ESP_OK &&
-      val <= static_cast<uint8_t>(EchoCancel::kHighPerf)) {
+      val <= static_cast<uint8_t>(EchoCancel::kHalfDuplex)) {
     s_echo.store(static_cast<EchoCancel>(val));
   }
   if (nvs_get_u8(handle, kThemeKey, &val) == ESP_OK &&
@@ -185,6 +205,11 @@ void init() {
     snprintf(s_ring_file, sizeof(s_ring_file), "ring.wav");
   }
   s_ring_file[sizeof(s_ring_file) - 1] = '\0';
+  len = sizeof(s_pet_id);
+  if (nvs_get_str(handle, kPetIdKey, s_pet_id, &len) != ESP_OK) {
+    s_pet_id[0] = '\0'; // tampon indéterminé après un échec
+  }
+  s_pet_id[sizeof(s_pet_id) - 1] = '\0';
   uint32_t boots = 0;
   if (nvs_get_u32(handle, kBootCountKey, &boots) == ESP_OK) {
     s_boot_count.store(boots);
@@ -193,7 +218,8 @@ void init() {
   ESP_LOGI(TAG,
            "ne pas déranger : %s | stats : %s | volume sonnerie : %u %% | "
            "journal SD : %s | sonnerie : %s | serveur fichiers : %s | "
-           "écho : %u | thème : %u | langue : %u | canal : %s",
+           "écho : %u | thème : %u | langue : %u | canal : %s | "
+           "assistant vocal : %s",
            s_dnd.load() ? "actif" : "inactif",
            s_show_stats.load() ? "affichées" : "masquées",
            (unsigned)s_ring_volume.load(),
@@ -201,7 +227,8 @@ void init() {
            s_ring_file[0] ? s_ring_file : "(interne)",
            s_file_server.load() ? "actif" : "inactif",
            (unsigned)s_echo.load(), (unsigned)s_theme.load(),
-           (unsigned)s_lang.load(), s_beta.load() ? "bêta" : "stable");
+           (unsigned)s_lang.load(), s_beta.load() ? "bêta" : "stable",
+           s_voice.load() ? "actif" : "inactif");
 }
 
 bool dnd() { return s_dnd.load(); }
@@ -302,6 +329,20 @@ void set_ring_file(const char *name) {
   nvs_close(handle);
 }
 
+const char *pet_id() { return s_pet_id; }
+
+void set_pet_id(const char *id) {
+  snprintf(s_pet_id, sizeof(s_pet_id), "%s", id ? id : "");
+  nvs_handle_t handle;
+  if (nvs_open(kNamespace, NVS_READWRITE, &handle) != ESP_OK) {
+    ESP_LOGE(TAG, "nvs_open %s en écriture : réglage non persisté", kNamespace);
+    return;
+  }
+  nvs_set_str(handle, kPetIdKey, s_pet_id);
+  nvs_commit(handle);
+  nvs_close(handle);
+}
+
 bool sd_log_enabled() { return s_sd_log.load(); }
 
 void set_sd_log_enabled(bool on) {
@@ -326,6 +367,34 @@ void set_beta_channel(bool on) {
     return;
   }
   nvs_set_u8(handle, kBetaKey, on ? 1 : 0);
+  nvs_commit(handle);
+  nvs_close(handle);
+}
+
+bool presence_captures() { return s_pres_cap.load(); }
+
+void set_presence_captures(bool on) {
+  s_pres_cap.store(on);
+  nvs_handle_t handle;
+  if (nvs_open(kNamespace, NVS_READWRITE, &handle) != ESP_OK) {
+    ESP_LOGE(TAG, "nvs_open %s en écriture : réglage non persisté", kNamespace);
+    return;
+  }
+  nvs_set_u8(handle, kPresCapKey, on ? 1 : 0);
+  nvs_commit(handle);
+  nvs_close(handle);
+}
+
+bool voice_assistant() { return s_voice.load(); }
+
+void set_voice_assistant(bool on) {
+  s_voice.store(on);
+  nvs_handle_t handle;
+  if (nvs_open(kNamespace, NVS_READWRITE, &handle) != ESP_OK) {
+    ESP_LOGE(TAG, "nvs_open %s en écriture : réglage non persisté", kNamespace);
+    return;
+  }
+  nvs_set_u8(handle, kVoiceKey, on ? 1 : 0);
   nvs_commit(handle);
   nvs_close(handle);
 }

@@ -63,6 +63,17 @@ void set_ring_volume(uint8_t percent);
 // chaîne vide sélectionne la sonnerie interne.
 void set_ring_file(const char *name);
 
+// Compagnon virtuel affiché par la page animal : nom du dossier sous
+// /sdcard/pets (31 caractères + NUL). Chaîne vide = premier pack trouvé sur la
+// carte, l'ordre de pet_pack::list(). Écrit et lu par la tâche LVGL seulement
+// (page Configuration, page animal) : pas de verrou, comme ring_file.
+inline constexpr size_t kPetIdMax = 32;
+
+[[nodiscard]] const char *pet_id();
+
+// Applique et persiste. nullptr = chaîne vide.
+void set_pet_id(const char *id);
+
 // Écriture du journal sur la carte microSD. Défaut : activée. Coupée, la carte
 // reste montée (ring.wav, mode clé USB) mais plus aucune ligne n'y est écrite —
 // ce qui épargne les cycles d'écriture de la carte quand on ne diagnostique
@@ -82,6 +93,24 @@ void set_sd_log_enabled(bool on);
 // Applique et persiste. Même contrat que set_dnd (effet immédiat).
 void set_beta_channel(bool on);
 
+// Clichés de détection : à chaque passage absent -> présent, la caméra de
+// présence écrit une vignette datée sous cfg::sd::kPresenceDir. Défaut : coupé.
+// Diagnostic des fausses détections (chat, reflet) ; les images restent sur la
+// carte SD. Écrit depuis la tâche de l'API, lu par la tâche presence.
+[[nodiscard]] bool presence_captures();
+
+// Applique et persiste. Même contrat que set_dnd (effet immédiat).
+void set_presence_captures(bool on);
+
+// Assistant vocal : micro envoyé en continu à Home Assistant (wake word côté
+// HA). Défaut : coupé — le son de la pièce ne part pas sans décision de
+// l'utilisateur, y compris après une OTA. Écrit depuis la tâche LVGL et la
+// tâche de l'API, lu par la tâche voice_mic.
+[[nodiscard]] bool voice_assistant();
+
+// Applique et persiste. Effet immédiat.
+void set_voice_assistant(bool on);
+
 // Serveur de fichiers Wi-Fi. Défaut : éteint. Toute IO sur la carte ajoute de
 // la gigue au drain TCP du flux MJPEG ; un serveur permanent serait une porte
 // ouverte en permanence sur ce chemin. Lu au boot par app_main, écrit depuis la
@@ -100,9 +129,17 @@ void set_file_server(bool on);
 // d'un cœur). Coût mesuré en session vidéo de nuit : FD_HIGH_PERF ~38 % du
 // cœur 1, 8,5 Ko de SRAM interne ; FD_LOW_COST ~30 % moins de CPU mais 12,7 Ko
 // de SRAM interne — c'est la SRAM, pas le CPU, qui manque le plus en appel.
-enum class EchoCancel : uint8_t { kOff = 0, kLowCost = 1, kHighPerf = 2 };
+// kHalfDuplex (media/half_duplex) : pas d'esp-sr, micro atténué pendant que le
+// visiteur parle. Ajouté en dernier : les valeurs déjà en NVS gardent leur sens.
+enum class EchoCancel : uint8_t {
+  kOff = 0,
+  kLowCost = 1,
+  kHighPerf = 2,
+  kHalfDuplex = 3,
+};
 
-// Défaut : kLowCost. Lu par mic_send au DÉCROCHÉ : un changement en cours
+// Défaut : kHalfDuplex depuis v2.4.0 (l'AEC esp-sr figeait la tablette en
+// appel décroché, 2026-11-25, et laissait des restes d'écho). Lu par mic_send au DÉCROCHÉ : un changement en cours
 // d'appel vaut pour l'appel suivant. Écrit depuis la tâche LVGL.
 [[nodiscard]] EchoCancel echo_cancel();
 
@@ -137,7 +174,7 @@ void set_language(i18n::Lang lang);
 // depuis la page de l'appareil dans HA (entités texte, app/ha_api). Appliqués
 // à chaud. Clé absente : défaut compilé (cfg::kHa*Entity, surchargeable dans
 // app_secrets.h) ; chaîne vide stockée = entité volontairement non configurée.
-enum class HaEntity : uint8_t { kGate, kWeather, kCalendar };
+enum class HaEntity : uint8_t { kGate, kWeather, kCalendar, kPetMood };
 
 // Copie sous verrou : écrit par la tâche de l'API, lu par les tâches de fetch
 // météo/agenda et par app/gate. Sûr depuis n'importe quelle tâche.

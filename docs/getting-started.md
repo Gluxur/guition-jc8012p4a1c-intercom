@@ -120,6 +120,29 @@ Micro/Debug page can also format it). The ringtone file is read at boot.
 | `/sdcard/*.wav` | Custom ringtones, selectable on the Settings page — see [assets/ringtone-test](../assets/ringtone-test/README.md) |
 | `/sdcard/*.bin` | Firmware images for OTA from the card |
 
+### Virtual pet packs
+
+Animation packs live under `/sdcard/pets/<pet_id>/` (`pet.json` plus one
+`<mood_id>.anim` per mood). Copy a pack folder to the card (or upload it with
+the file server, `/api/up?path=/sdcard/pets/<pet_id>/<file>`) and pick the
+character on the Settings page.
+
+The character's mood comes from **one** Home Assistant entity, `sensor.pet_mood`
+by default; change it in the "Entité humeur animal" ("Pet mood entity" in English) field of the device page in HA. Its
+state is a mood id, with optional `message` and `reason` attributes. Anything
+unknown (or `unavailable`) shows `content`. To build the sensor, start from
+[pet-mood-example.yaml](pet-mood-example.yaml) and replace the placeholder
+entity ids (it needs Home Assistant 2024.10 or later for the `trigger:` key; on
+older versions write `platform:` instead). Check your edits without Home Assistant:
+
+```
+pip install jinja2 pyyaml
+python test/ha_templates/check_pet_mood.py docs/pet-mood-example.yaml test/ha_templates/pet_mood_cases.json
+```
+
+The checker also accepts a full `templates.yaml` (it finds the sensor by
+`unique_id` or `name`, `--sensor <id>` to change it).
+
 ## 6. Test a call
 
 In Home Assistant, press the device's **Sonner** button (or run the action

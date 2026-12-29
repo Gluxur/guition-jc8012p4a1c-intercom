@@ -11,12 +11,16 @@
 
 #include "app_config.h"
 #include "app/gate.h"
+#include "app/pet.h"
 #include "app/audio_pipeline.h"
 #include "app/call_history.h"
 #include "app/camera_session.h"
 #include "app/ha_api.h"
 #include "app/mic_session.h"
+#include "app/pet_pack.h"
 #include "app/presence.h"
+#include "app/screenshot.h"
+#include "app/voice_assist.h"
 #include "app/video_mjpeg.h"
 #include "media/g711.h"
 #include "media/ringtone.h"
@@ -26,6 +30,9 @@
 #include "net/gcal.h"
 #include "net/weather.h"
 #include "net/wifi_net.h"
+#include "sys/crumb.h"
+#include "sys/last_words.h"
+#include "sys/panic_note.h"
 #include "sys/dbg_log.h"
 #include "sys/i18n.h"
 #include "sys/net_wdt.h"
@@ -339,10 +346,22 @@ extern "C" void app_main(void) {
   // logs de connexion sont justement ce qu'on veut retrouver après un reboot.
   sd_log::start();
   sd_log::self_test();
+  // Juste après le journal SD : les marqueurs d'un reset inattendu doivent
+  // atterrir sur la carte, et être remis à zéro avant que les tâches de
+  // l'appel n'en posent de nouveaux.
+  crumb::report_previous();
+  // Même place, même raison : le message d'erreur d'un reset que personne
+  // n'a journalisé avant de couper (esp_hosted) doit atterrir sur la carte.
+  last_words::report_previous();
+  panic_note::report_previous();
 
   // Après le montage de la carte : crée /sdcard/calls et relit le compteur
   // d'appels manqués. Avant camera_session/mic_session, qui l'appellent.
   call_history::init({camera_session::active, camera_session::stop});
+
+  // Packs d'animation du compagnon (SD) : tâche de chargement, sans IO tant
+  // que personne ne demande d'animation.
+  pet_pack::init();
 
   // Sonnerie personnalisée : /sdcard/ring.wav préchargée en PSRAM. L'ordre est
   // contraignant — cet appel doit rester AVANT audio_pipeline::init(), qui crée
@@ -421,16 +440,28 @@ extern "C" void app_main(void) {
 
   // ESPHome native API: mDNS + server on 6053. After Wi-Fi (mDNS registers on
   // the STA netif); the server waits for the link if it is still down.
+  // Assistant vocal : AVANT ha_api::init, HA peut s'abonner dès sa première
+  // connexion et les hooks postent dans la file créée ici. Ne fait rien tant
+  // que le réglage est coupé (défaut).
+  if (!voice_assist::init()) {
+    ESP_LOGE(TAG, "assistant vocal indisponible");
+  }
   ha_api::init({ring_cb});
   // After ha_api::init: the watch slot must exist before HA's first
   // subscription request, or the gate's state is only asked for at the next
   // reconnection.
   gate::init();
+  pet::init();
 
   // Caméra de présence AVANT la validation OTA : une image qui planterait dès
   // l'init du CSI ou du capteur doit encore pouvoir revenir en arrière. Après
   // ha_api : le premier changement d'état y est publié directement.
   presence::init({[] { ha_api::publish_now("presence"); }});
+
+  // Captures d'écran : la tâche ne fait qu'attendre une requête HA, qui ne
+  // peut arriver qu'après la connexion de HA, donc écrans créés depuis
+  // longtemps. Aucun ordre à respecter au-delà d'« après ha_api ».
+  screenshot::init();
 
   // Point de validation "boot sain" = WiFi (déjà connecté) + Home Assistant
   // connecté à l'API. Attente bornée (~60 s : HA se reconnecte sur l'annonce

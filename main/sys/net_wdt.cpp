@@ -1,5 +1,6 @@
 #include "net_wdt.h"
 
+#include "bsp.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -29,6 +30,12 @@ constexpr int64_t kHaTimeoutUs = 30LL * 60 * 1000 * 1000;
 // réarme quoi qu'en dise la sonde.
 constexpr int64_t kMaxFreezeUs = 15LL * 60 * 1000 * 1000;
 constexpr uint32_t kTickMs = 5000;
+// Transactions PPA perdues : la 1re laisse le moteur SRM (partagé par les deux
+// clients) bloqué jusqu'au redémarrage (ppa_core.c, cf. bsp/ppa_srm_quirk.h),
+// la 2e épuise la file du client (max_pending = 2). Dès lors plus rien ne se
+// peint : écran figé, carte vivante, qu'il fallait débrancher (27-28/11).
+// 2 et non 1 : un acquittement tardif après la 1re reste possible.
+constexpr uint32_t kPpaDeadTimeouts = 2;
 
 bool (*s_busy_probe)() = nullptr;
 void (*s_on_healthy)() = nullptr;
@@ -81,6 +88,17 @@ void task(void *) {
       if (s_on_healthy != nullptr) {
         s_on_healthy();
       }
+    }
+
+    const bsp::Bsp &b = bsp::Bsp::instance();
+    const uint32_t ppa_l = b.ppa_lvgl_timeouts();
+    const uint32_t ppa_v = b.ppa_video_timeouts();
+    if (ppa_l >= kPpaDeadTimeouts || ppa_v >= kPpaDeadTimeouts) {
+      ESP_LOGE(TAG, "redémarrage : moteur PPA bloqué (%lu flush, %lu vidéo sans fin)",
+               (unsigned long)ppa_l, (unsigned long)ppa_v);
+      vTaskDelay(pdMS_TO_TICKS(200));
+      sd_log::flush_now();
+      esp_restart();
     }
 
     const int64_t wifi_down_us = now - last_wifi_ok;

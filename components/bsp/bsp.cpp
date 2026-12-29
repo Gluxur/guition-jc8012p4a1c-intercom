@@ -418,46 +418,68 @@ void Bsp::handle_flush(lv_display_t *disp, const lv_area_t *area,
      * compris) qui meurt jusqu'au redémarrage. On découpe donc la bande en
      * sous-bandes que le driver traite correctement. Détail et tests :
      * components/bsp/ppa_srm_quirk.h, test/test_ppa_srm_quirk.cpp. */
-    uint32_t heights[ppa_quirk::kMaxSplitParts];
-    heights[0] = h;
+    uint32_t lens[ppa_quirk::kMaxSplitParts];
+    lens[0] = h;
     uint32_t parts = 1;
+    bool by_cols = false;
     if (fb != nullptr) {
-      parts = ppa_quirk::rot270_split(w, h, heights, ppa_quirk::kMaxSplitParts);
+      parts = ppa_quirk::rot270_split(w, h, lens, ppa_quirk::kMaxSplitParts);
       if (parts == 0) {
-        /* Aucune découpe en hauteur ne convient (bandes très étroites). On
-         * soumet quand même : une bande risquée vaut mieux qu'une bande jamais
-         * peinte, et le log ci-dessous nomme la géométrie si elle bloque. */
+        /* Aucune découpe en hauteur (bandes larges et basses : 753x43 et
+         * 754x43, la barre d'état au changement de minute, ont gelé l'écran les
+         * 27 et 28/11) : découpe en colonnes. */
+        parts = ppa_quirk::rot270_split_cols(w, h, lens,
+                                             ppa_quirk::kMaxSplitParts);
+        by_cols = parts != 0;
+      }
+      if (parts == 0) {
+        /* Ni l'une ni l'autre (aucun cas connu dans le domaine des bandes, cf.
+         * test EveryStallingBandHasRowOrColumnSplit). On soumet quand même :
+         * une bande risquée vaut mieux qu'une bande jamais peinte, et le log
+         * nomme la géométrie si elle bloque. */
         static bool s_warned = false;
         if (!s_warned) {
           s_warned = true;
           ESP_LOGW(TAG, "bande %lux%lu sans découpe PPA sûre", (unsigned long)w,
                    (unsigned long)h);
         }
-        heights[0] = h;
+        lens[0] = h;
         parts = 1;
       }
     }
 
     esp_err_t ppa_err = ESP_OK;
-    uint32_t row = 0;
+    uint32_t pos = 0;
     for (uint32_t i = 0; i < parts && ppa_err == ESP_OK; ++i) {
+      uint32_t part_w = w;
+      uint32_t part_h = h;
       if (parts > 1) {
-        /* L'image d'entrée reste la bande complète (in.pic_w/pic_h) : seuls le
-         * bloc lu et sa destination bougent. La destination passe par
-         * lv_display_rotate_area comme la bande entière — en 270° une découpe
-         * en lignes devient une découpe en colonnes physiques. */
+        /* L'image d'entrée reste la bande complète (in.pic_w/pic_h, donc le pas
+         * de ligne) : seuls le bloc lu et sa destination bougent. La
+         * destination passe par lv_display_rotate_area comme la bande entière
+         * — en 270° une découpe en lignes devient une découpe en colonnes
+         * physiques, et inversement. */
         lv_area_t sub = *area;
-        sub.y1 = area->y1 + static_cast<int32_t>(row);
-        sub.y2 = sub.y1 + static_cast<int32_t>(heights[i]) - 1;
+        if (by_cols) {
+          part_w = lens[i];
+          sub.x1 = area->x1 + static_cast<int32_t>(pos);
+          sub.x2 = sub.x1 + static_cast<int32_t>(part_w) - 1;
+          srm.in.block_w = part_w;
+          srm.in.block_offset_x = pos;
+        } else {
+          part_h = lens[i];
+          sub.y1 = area->y1 + static_cast<int32_t>(pos);
+          sub.y2 = sub.y1 + static_cast<int32_t>(part_h) - 1;
+          srm.in.block_h = part_h;
+          srm.in.block_offset_y = pos;
+        }
         lv_area_t phy_sub = sub;
         lv_display_rotate_area(disp, &phy_sub);
-        srm.in.block_h = heights[i];
-        srm.in.block_offset_y = row;
         srm.out.block_offset_x = static_cast<uint32_t>(phy_sub.x1);
         srm.out.block_offset_y = static_cast<uint32_t>(phy_sub.y1);
       }
-      ppa_err = ppa_lvgl_run(srm, w, heights[i]);
-      row += heights[i];
+      ppa_err = ppa_lvgl_run(srm, part_w, part_h);
+      pos += lens[i];
     }
     if (ppa_err != ESP_OK) {
       /* Une seule ligne sur 100 : après une transaction perdue, le driver rend
@@ -710,6 +732,12 @@ esp_err_t Bsp::init_panel() {
   ppa_cfg.max_pending_trans_num = 2;
   ESP_RETURN_ON_ERROR(ppa_register_client(&ppa_cfg, &ppa_lvgl_), TAG,
                       "PPA LVGL client");
+  /* Moteur SRM bloqué, le driver logge « exceed maximum pending transactions »
+   * à CHAQUE bande refusée : 1,7 million de lignes en 2 jours (27-28/11), un
+   * journal SD de 285 Mo/jour, et le contrôleur SDMMC partagé avec le Wi-Fi
+   * finissait par couper Home Assistant. Le BSP compte et logge déjà ces
+   * échecs lui-même (1 sur 100), net_wdt redémarre la carte. */
+  esp_log_level_set("ppa_srm", ESP_LOG_NONE);
 
   /* PPA_TRANS_MODE_BLOCKING attend le sémaphore de transaction avec
    * portMAX_DELAY (ppa_core.c) : quand la transaction DMA2D ne signale jamais
@@ -1028,6 +1056,9 @@ esp_err_t Bsp::init_audio() {
   es8311_cfg.hw_gain.codec_dac_voltage = 3.3;
   const audio_codec_if_t *codec_if = es8311_codec_new(&es8311_cfg);
   ESP_RETURN_ON_FALSE(codec_if, ESP_FAIL, TAG, "es8311 codec if");
+  audio_codec_if_ = codec_if;
+  audio_rate_mux_ = xSemaphoreCreateMutex();
+  ESP_RETURN_ON_FALSE(audio_rate_mux_, ESP_ERR_NO_MEM, TAG, "audio rate mutex");
 
   esp_codec_dev_cfg_t dev_cfg = {};
   dev_cfg.dev_type = ESP_CODEC_DEV_TYPE_OUT;
@@ -1186,6 +1217,66 @@ esp_err_t Bsp::set_mic_reference(bool on) {
   return err != ESP_OK ? err : en;
 }
 
+esp_err_t Bsp::set_sample_rate(uint32_t hz, bool (*veto)()) {
+  if (hz != 8000 && hz != 16000) {
+    return ESP_ERR_INVALID_ARG;
+  }
+  if (audio_rate_mux_ == nullptr || audio_codec_if_ == nullptr ||
+      audio_tx_chan_ == nullptr || audio_rx_chan_ == nullptr) {
+    return ESP_ERR_INVALID_STATE;
+  }
+  if (xSemaphoreTake(audio_rate_mux_, portMAX_DELAY) != pdTRUE) {
+    return ESP_ERR_TIMEOUT;
+  }
+  esp_err_t err = ESP_OK;
+  if (veto != nullptr && veto()) {
+    err = ESP_ERR_INVALID_STATE;
+  } else if (sample_rate_.load(std::memory_order_relaxed) != hz) {
+    if (mic_ref_) {
+      err = ESP_ERR_INVALID_STATE;
+    } else {
+      const int64_t t0 = esp_timer_get_time();
+      // DAC muet pendant que BCLK/MCLK changent : sans horloge stable le
+      // DAC sortirait un claquement dans le HP.
+      esp_codec_dev_set_out_mute(audio_codec_, true);
+      // Les deux canaux partagent BCLK/WS (full duplex) : on les coupe et on
+      // les reconfigure ensemble. Mêmes slots qu'à l'init, seule l'horloge
+      // change (MCLK = 256 x fs, table ES8311 couverte à 8 et 16 kHz).
+      i2s_channel_disable(audio_tx_chan_);
+      i2s_channel_disable(audio_rx_chan_);
+      const i2s_std_clk_config_t clk = I2S_STD_CLK_DEFAULT_CONFIG(hz);
+      err = i2s_channel_reconfig_std_clock(audio_tx_chan_, &clk);
+      if (err == ESP_OK) {
+        err = i2s_channel_reconfig_std_clock(audio_rx_chan_, &clk);
+      }
+      if (err == ESP_OK && audio_codec_if_->set_fs != nullptr) {
+        esp_codec_dev_sample_info_t fs = {};
+        fs.bits_per_sample = 16;
+        fs.channel = 1;
+        fs.channel_mask = 0x01;
+        fs.sample_rate = hz;
+        if (audio_codec_if_->set_fs(audio_codec_if_, &fs) != 0) {
+          err = ESP_FAIL;
+        }
+      }
+      // Réactivés quoi qu'il arrive : un canal laissé coupé rendrait le micro
+      // ou le HP muets jusqu'au redémarrage.
+      i2s_channel_enable(audio_tx_chan_);
+      i2s_channel_enable(audio_rx_chan_);
+      esp_codec_dev_set_out_mute(audio_codec_, false);
+      if (err == ESP_OK) {
+        sample_rate_.store(hz, std::memory_order_relaxed);
+      }
+      // Pas un chemin chaud (quelques bascules par appel) : la durée est la
+      // mesure du budget sonnerie (< 50 ms).
+      ESP_LOGI(TAG, "codec %lu Hz en %lld us (%s)", (unsigned long)hz,
+               (long long)(esp_timer_get_time() - t0), esp_err_to_name(err));
+    }
+  }
+  xSemaphoreGive(audio_rate_mux_);
+  return err;
+}
+
 esp_err_t Bsp::read_pcm_ref(int16_t *mic, int16_t *ref, size_t samples) {
   if (!audio_input_codec_ || !mic_ref_ || rx_stereo_ == nullptr) {
     return ESP_ERR_INVALID_STATE;
@@ -1231,6 +1322,7 @@ void Bsp::set_backlight(uint8_t brightness_pct, bool persist) {
 }
 
 void Bsp::apply_backlight_duty(uint8_t brightness_pct) {
+  off_pending_.store(false);
   const uint32_t duty = (static_cast<uint32_t>(brightness_pct) * 8191U) / 100U;
   ledc_set_duty(LEDC_LOW_SPEED_MODE, kLedcChannel, duty);
   ledc_update_duty(LEDC_LOW_SPEED_MODE, kLedcChannel);
@@ -1243,6 +1335,42 @@ void Bsp::backlight_off() {
   // subsequent boot — the board would come back dark with no way to fix it
   // from the screen.
   apply_backlight_duty(0);
+}
+
+void Bsp::backlight_off_delayed(uint8_t dim_pct, uint32_t delay_ms) {
+  if (!display_on()) {
+    return; // déjà éteint (ou en train) : ne pas rallumer pour baisser
+  }
+  if (off_timer_ == nullptr) {
+    const esp_timer_create_args_t args = {
+        .callback =
+            [](void *arg) {
+              auto *self = static_cast<Bsp *>(arg);
+              if (self->off_pending_.exchange(false)) {
+                self->apply_backlight_duty(0);
+              }
+            },
+        .arg = this,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "bl_off",
+        .skip_unhandled_events = true,
+    };
+    if (esp_timer_create(&args, &off_timer_) != ESP_OK) {
+      ESP_LOGE(TAG, "timer d'extinction non créé : extinction immédiate");
+      off_timer_ = nullptr;
+      backlight_off();
+      return;
+    }
+  }
+  // Timer d'une extinction annulée encore en vol : il couperait trop tôt.
+  esp_timer_stop(off_timer_);
+  apply_backlight_duty(dim_pct < backlight_pct_ ? dim_pct : backlight_pct_);
+  display_on_.store(false, std::memory_order_relaxed);
+  off_pending_.store(true);
+  if (esp_timer_start_once(off_timer_, delay_ms * 1000ULL) != ESP_OK) {
+    ESP_LOGE(TAG, "timer d'extinction non armé : extinction immédiate");
+    backlight_off();
+  }
 }
 
 void Bsp::set_backlight_temporary(uint8_t brightness_pct) {
@@ -1391,7 +1519,9 @@ esp_err_t Bsp::ppa_lvgl_wait_pending() {
    * qui n'est pas le sien. */
   ppa_lvgl_stale_ack_ = true;
   const uint32_t n = ppa_lvgl_timeouts_.fetch_add(1) + 1;
-  ESP_LOGE(TAG, "PPA SRM sans fin de transaction (#%lu)", (unsigned long)n);
+  ESP_LOGE(TAG, "PPA SRM sans fin de transaction (#%lu, bande %lux%lu)",
+           (unsigned long)n, (unsigned long)ppa_lvgl_band_w_,
+           (unsigned long)ppa_lvgl_band_h_);
   return ESP_ERR_TIMEOUT;
 }
 
@@ -1428,6 +1558,8 @@ esp_err_t Bsp::ppa_lvgl_run(ppa_srm_oper_config_t &srm, uint32_t w,
   ret = ppa_do_scale_rotate_mirror(ppa_lvgl_, &srm);
   if (ret == ESP_OK) {
     ppa_lvgl_pending_ = true;
+    ppa_lvgl_band_w_ = w;
+    ppa_lvgl_band_h_ = h;
   } else {
     ESP_LOGD(TAG, "soumission PPA refusée : bande %lux%lu", (unsigned long)w,
              (unsigned long)h);

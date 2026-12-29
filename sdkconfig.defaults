@@ -190,6 +190,14 @@ CONFIG_ESP_HOSTED_RAW_THROUGHPUT_TRANSPORT=n
 CONFIG_ESP_HOSTED_CLI_ENABLED=n
 CONFIG_ESP_HOSTED_MEM_MONITOR=n
 
+# Horloge SDIO vers le C6 : 20 MHz au lieu des 40 par defaut (plafond P4).
+# 2026-11-29 : resets « sdmmc_send_cmd returned 0x107 » (timeout) puis
+# « Unrecoverable host sdio state » -> esp_hosted redemarre l'hote, toutes les
+# 1 a 2 h depuis que le micro de l'assistant vocal streame en continu. Test :
+# a 20 MHz le bus garde ~10 Mo/s theoriques, le MJPEG plafonne a ~1,2 Mo/s
+# (borne par la fenetre TCP, cf. plus haut). A mesurer : lignes MJPEG Ko/s.
+CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=20000
+
 # NE PAS epingler la tache lwip `tcpip` sur le coeur 1 -- essaye et MESURE le
 # 2026-07-31, c'est strictement pire. `CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU1=y`
 # donne, a debit identique (~990 Ko/s dans les deux cas) :
@@ -347,3 +355,12 @@ CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
 # is public, and an unverified OTA source would let anyone on the network path
 # push their own firmware.
 # CONFIG_ESP_TLS_INSECURE is not set
+
+# Noyaux TFLite Micro du wake word local (esp-nn) en C portable, sans les
+# instructions vectorielles PIE. 2026-11-29 : beta.9 et v3.0.1-beta.1 se
+# figent (reset=WDT matériel, aucun panic capté) ou paniquent dans les
+# minutes qui suivent le démarrage de l'écoute locale, la beta.8 sans elle
+# tenait. Silicium pré-v3 (rev 1.3) : esp-sr livre des bibliothèques à part
+# pour ces révisions, esp-nn non. Coût : inférence plus lente, à mesurer
+# (ligne « écoute 30 s »), budget 30 ms par inférence.
+CONFIG_NN_ANSI_C=y

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pet preview</title>
+<style>
+  body { margin: 0; padding: 20px; background: #0f1218; color: #e8ecf3; font-family: system-ui, Segoe UI, sans-serif; }
+  header { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  select, button { font: inherit; background: #181d27; color: inherit; border: 1px solid #2d3748; border-radius: 8px; padding: 4px 10px; }
+  .main { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  #big { width: 640px; height: 640px; border-radius: 12px; display: block; }
+  .info { color: #9aa4b5; font-size: 14px; margin-top: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; flex: 1; min-width: 320px; }
+  .cell { background: #181d27; border: 2px solid #262d3b; border-radius: 10px; padding: 4px; cursor: pointer; text-align: center; font-size: 12px; color: #cbd5e0; }
+  .cell.sel { border-color: #63b3ed; }
+  .cell svg { width: 100%; height: auto; display: block; border-radius: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pet preview</h1>
+  <label>Pet <select id="pet"></select></label>
+  <button id="play">Pause</button>
+  <span class="info">15 fps, same definitions as build.js. Click a mood to enlarge it.</span>
+</header>
+<div class="main">
+  <div>
+    <svg id="big" viewBox="0 0 640 640"></svg>
+    <div class="info" id="label"></div>
+  </div>
+  <div class="grid" id="grid"></div>
+</div>
+<script type="module" src="preview.js"></script>
+</body>
+</html>

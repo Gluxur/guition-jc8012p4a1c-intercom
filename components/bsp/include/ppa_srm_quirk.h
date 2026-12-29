@@ -40,7 +40,7 @@ inline constexpr std::uint32_t kMaxSplitParts = 8;
  * renvoie leur nombre : 1 si la bande est déjà sûre, 0 si aucune découpe
  * connue ne l'est (l'appelant soumet alors la bande telle quelle : une
  * transaction risquée vaut mieux qu'une bande jamais peinte, et le log de
- * timeout donnera sa géométrie).
+ * timeout donnera sa géométrie). Le flush essaie alors rot270_split_cols.
  *
  * On découpe en hauteur, pas en largeur : c'est la dimension que le décalage
  * de bloc d'entrée exprime directement (in.block_offset_y), sans toucher au
@@ -48,5 +48,16 @@ inline constexpr std::uint32_t kMaxSplitParts = 8;
 [[nodiscard]] std::uint32_t rot270_split(std::uint32_t w, std::uint32_t h,
                                          std::uint32_t *heights,
                                          std::uint32_t cap) noexcept;
+
+/* Même découpe, en colonnes : écrit les LARGEURS des sous-bandes successives
+ * (gauche à droite). Pour les bandes larges et basses que la découpe en
+ * hauteur ne sauve pas — mesuré : 753x43, 754x43, 306x44, la barre d'état au
+ * changement de minute, gel de l'écran du 27 et du 28/11. Une part en largeur
+ * garde la hauteur `h`, donc la largeur de sortie après rotation, mais change
+ * la hauteur de sortie (w1) : c'est celle-ci qui remplit la dernière unité.
+ * Coût : in.block_offset_x en plus, même pas de ligne source (pic_w). */
+[[nodiscard]] std::uint32_t rot270_split_cols(std::uint32_t w, std::uint32_t h,
+                                              std::uint32_t *widths,
+                                              std::uint32_t cap) noexcept;
 
 } // namespace bsp::ppa_quirk

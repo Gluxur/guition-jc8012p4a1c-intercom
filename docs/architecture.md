@@ -18,6 +18,10 @@ main/
     call_history      one call = one ring ("Sonner" button); journal, missed-call snapshots, 30 s timeout
     presence          front-camera motion detection, published to HA
     ha_api            Home Assistant entity catalogue (ESPHome API) and command handlers
+    voice_assist      Assist satellite: on-device wake word, then 16 kHz mic to HA;
+                      run state machine in voice_assist_logic (host-tested)
+    wake_word         microWakeWord model on TFLite Micro + TFLM microfrontend;
+                      decision/quantization in wake_word_logic (host-tested)
     *_parse, motion_detect, ephemeris   pure logic, host-tested
   ui/               LVGL screens, one file per screen
     ui                home screen, ui::Callbacks (the only bridge to app/)
@@ -115,6 +119,18 @@ from `/api/info`.
 - AEC reference = the DAC output looped back by the ES8311 on the right I2S
   slot, not a copy of what was queued to the speaker (that one is up to 180 ms
   early, beyond the AEC filter's reach).
+- **Voice assistant**: outside calls, task `voice_mic` switches the codec to
+  16 kHz (`Bsp::set_sample_rate`) and feeds 32 ms chunks to the on-device wake
+  word (`wake_word`, microWakeWord "Alexa"; model replaceable from
+  `/sdcard/wakeword/model.{tflite,json}`). Nothing leaves the tablet until it
+  fires; then a run opens with `flags = USE_VAD` and `wake_word_phrase`, HA
+  starts at STT, and the audio (queued in PSRAM until HA accepts) goes as
+  `VoiceAssistantAudio` over the ESPHome API connection. Without a loadable
+  model the tablet falls back to streaming continuously and HA runs the wake
+  word (openWakeWord). `aud_render` and `mic_send` force 8 kHz
+  before touching the codec, and the 16 kHz request carries a veto evaluated
+  under the Bsp audio mutex, so a ring always wins. Off by default (setting
+  "Assistant vocal" / HA switch `voice_assistant`).
 
 ## Tasks and cores
 
@@ -126,6 +142,7 @@ from `/api/info`.
 | `mjpeg_rnd` | 1 | 4 | Decode + present |
 | `aud_render` | 1 | 6 | Speaker output |
 | `mic_send` | 1 | — | Capture, AEC, encode, send |
+| `voice_mic` | 1 | 3 | 16 kHz capture for the voice assistant, outside calls only |
 | `lvgl` | — | 5 | UI (PSRAM stack, 48 KB: ThorVG needs it) |
 
 Don't move these affinities without measuring throughput: pinning lwIP's

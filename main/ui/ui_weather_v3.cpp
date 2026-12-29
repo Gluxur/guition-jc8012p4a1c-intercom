@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "ui_call_viewer.h"
 #include "ui_stats.h"
+#include "ui_voice.h"
 #include "gate_style.h"
 #include "lottie_frames.h"
 #include "app/call_history.h"
@@ -135,6 +136,7 @@ static lv_timer_t *s_icon_stagger_timer = nullptr;
 static lv_timer_t *s_clock_timer = nullptr;
 static lv_obj_t *s_net_wifi = nullptr;
 static lv_obj_t *s_net_ha = nullptr;
+static lv_obj_t *s_net_mic = nullptr;
 static lv_timer_t *s_net_timer = nullptr;
 
 // Bouton portail de l'entête : masqué tant qu'aucune entité n'est configurée.
@@ -587,6 +589,8 @@ static void update_net_locked() {
   // peint (premier appel, ou retour sur l'écran).
   static int s_wifi_shown = -1;
   static int s_ha_shown = -1;
+  static int s_mic_shown = -1;
+  ui_voice::sync_indicator(s_net_mic, &s_mic_shown);
   const int wifi = wifi_net::link_up() ? 1 : 0;
   const int ha = esphome_api::connected() ? 1 : 0;
   if (wifi != s_wifi_shown) {
@@ -1098,6 +1102,8 @@ void create_screen() {
   s_net_ha = lv_label_create(hright);
   lv_label_set_text(s_net_ha, LV_SYMBOL_CHARGE);
   lv_obj_set_style_text_font(s_net_ha, &lv_font_montserrat_24, 0);
+
+  s_net_mic = ui_voice::create_indicator(hright);
 
   update_net_locked();
 
